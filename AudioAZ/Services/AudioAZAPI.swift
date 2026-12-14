@@ -141,12 +141,13 @@ actor AudioAZAPI {
     }
 
     func fetchAuthors(languageCode: String = "en", page: Int = 1, limit: Int = 40) async throws -> PaginatedAuthors {
+        let clampedLimit = min(max(limit, 1), 50)
         let envelope: APIEnvelope<PaginatedAuthors> = try await get(
             path: "/authors",
             queryItems: [
                 URLQueryItem(name: "language_code", value: languageCode),
                 URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "limit", value: String(clampedLimit)),
             ]
         )
         return envelope.data

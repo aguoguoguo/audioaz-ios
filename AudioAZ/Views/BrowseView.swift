@@ -68,7 +68,7 @@ struct BrowseView: View {
             }
             .task(id: "meta-\(settings.languageCode)-\(settings.kidsMode)") {
                 async let g = AudioAZAPI.shared.fetchGenres(languageCode: settings.languageCode, kidsMode: settings.kidsMode)
-                async let a = AudioAZAPI.shared.fetchAuthors(languageCode: settings.languageCode, page: 1, limit: 60)
+                async let a = AudioAZAPI.shared.fetchAuthors(languageCode: settings.languageCode, page: 1, limit: 50)
                 genres = (try? await g) ?? []
                 authors = (try? await a)?.items ?? []
             }
