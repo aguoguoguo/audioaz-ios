@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var settings: SettingsStore
@@ -25,9 +26,8 @@ struct NowPlayingView: View {
     var body: some View {
         NavigationStack {
             if let book = player.currentBook, let track = player.currentTrack {
-                VStack(spacing: 22) {
-                    Spacer(minLength: 4)
-
+                ScrollView {
+                  VStack(spacing: 20) {
                     CoverImageView(url: book.coverURL, title: book.title, cornerRadius: 20)
                         .frame(maxWidth: 290, maxHeight: 290)
                         .shadow(color: .black.opacity(0.24), radius: 22, y: 12)
@@ -37,17 +37,18 @@ struct NowPlayingView: View {
                             .font(.system(.title3, design: .serif, weight: .bold))
                             .foregroundStyle(AppTheme.primaryText)
                             .multilineTextAlignment(.center)
-                            .lineLimit(2)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
 
                         Text(track.title)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(AppTheme.accent)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
 
                         Text(book.displayAuthor)
                             .font(.caption)
                             .foregroundStyle(AppTheme.secondaryText)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 24)
 
@@ -99,14 +100,17 @@ struct NowPlayingView: View {
                     .padding(.horizontal, 24)
 
                     // Main Transport Controls
-                    HStack(spacing: 28) {
+                    HStack(spacing: 0) {
                         Button {
                             player.previousTrack()
                         } label: {
                             Image(systemName: "backward.end.fill")
                                 .font(.title2)
                                 .foregroundStyle(AppTheme.primaryText)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Previous Chapter")
 
                         Button {
                             player.skipBackward()
@@ -114,7 +118,10 @@ struct NowPlayingView: View {
                             Image(systemName: skipIcon(forward: false, seconds: settings.skipBackwardSeconds))
                                 .font(.title)
                                 .foregroundStyle(AppTheme.primaryText)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Back \(Int(settings.skipBackwardSeconds)) seconds")
 
                         Button {
                             player.togglePlayPause()
@@ -134,6 +141,7 @@ struct NowPlayingView: View {
                                 }
                             }
                         }
+                        .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
 
                         Button {
                             player.skipForward()
@@ -141,7 +149,10 @@ struct NowPlayingView: View {
                             Image(systemName: skipIcon(forward: true, seconds: settings.skipForwardSeconds))
                                 .font(.title)
                                 .foregroundStyle(AppTheme.primaryText)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Forward \(Int(settings.skipForwardSeconds)) seconds")
 
                         Button {
                             player.nextTrack()
@@ -149,12 +160,19 @@ struct NowPlayingView: View {
                             Image(systemName: "forward.end.fill")
                                 .font(.title2)
                                 .foregroundStyle(player.hasNextTrack ? AppTheme.primaryText : AppTheme.secondaryText.opacity(0.4))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .accessibilityLabel("Next Chapter")
                         .disabled(!player.hasNextTrack)
                     }
+                    .padding(.horizontal, 16)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .buttonStyle(AppPressStyle())
 
                     // Utility Bar
-                    HStack(spacing: 0) {
+                    let utilityColumns = typeSize.isAccessibilitySize ? 2 : 4 + (book.ebook == nil ? 0 : 1) + (settings.showSkipHistory ? 1 : 0)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: utilityColumns), spacing: 8) {
                         Menu {
                             ForEach(rates, id: \.self) { rate in
                                 Button {
@@ -218,8 +236,12 @@ struct NowPlayingView: View {
                             utilityItem(title: "Mark", icon: "bookmark")
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
+                    .buttonStyle(AppPressStyle())
+                    .padding(.horizontal, 16)
+                  }
+                  .frame(maxWidth: 540)
+                  .padding(.vertical, 16)
+                  .frame(maxWidth: .infinity)
                 }
                 .background(AppTheme.background.ignoresSafeArea())
                 .toolbar {
@@ -230,6 +252,7 @@ struct NowPlayingView: View {
                             Image(systemName: "chevron.down")
                                 .font(.headline)
                         }
+                        .accessibilityLabel("Close Now Playing")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -238,6 +261,7 @@ struct NowPlayingView: View {
                             Image(systemName: library.isSaved(slug: book.slug) ? "heart.fill" : "heart")
                                 .foregroundStyle(library.isSaved(slug: book.slug) ? AppTheme.accent : AppTheme.primaryText)
                         }
+                        .accessibilityLabel(library.isSaved(slug: book.slug) ? "Remove from Library" : "Save to Library")
                     }
                 }
                 .sheet(isPresented: $showChapters) {
@@ -284,11 +308,11 @@ struct NowPlayingView: View {
                 .font(.body.weight(.medium))
             Text(title)
                 .font(.caption2.monospacedDigit())
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
         }
         .foregroundStyle(active ? AppTheme.accent : AppTheme.secondaryText)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     private var sleepTimerLabel: String {

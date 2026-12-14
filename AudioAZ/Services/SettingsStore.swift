@@ -23,6 +23,10 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var colorScheme: ColorScheme {
+        self == .night ? .dark : .light
+    }
+
     var backgroundColor: Color {
         switch self {
         case .paper: return Color(red: 0.973, green: 0.961, blue: 0.933) // #F8F5EE

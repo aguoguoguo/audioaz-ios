@@ -60,3 +60,14 @@ enum AppTheme {
 
     static let kidsAccent = Color(red: 0.220, green: 0.588, blue: 0.459)
 }
+
+struct AppPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.66 : 1)
+            .animation(reduceMotion || configuration.isPressed ? nil : .easeOut(duration: 0.18),
+                       value: configuration.isPressed)
+    }
+}

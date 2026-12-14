@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BookDetailView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadManager
@@ -123,6 +124,7 @@ struct BookDetailView: View {
                 .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .foregroundStyle(.white)
             }
+            .buttonStyle(AppPressStyle())
 
             HStack(spacing: 10) {
                 Button {
@@ -261,7 +263,9 @@ struct BookDetailView: View {
                     .lineLimit(descriptionExpanded ? nil : 4)
 
                 Button(descriptionExpanded ? "Show less" : "Read more") {
-                    withAnimation { descriptionExpanded.toggle() }
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
+                        descriptionExpanded.toggle()
+                    }
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(AppTheme.accent)

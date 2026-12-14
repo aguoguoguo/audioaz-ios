@@ -175,22 +175,28 @@ struct MiniPlayerBar: View {
                 }
                 .frame(height: 2.5)
 
-                HStack(spacing: 12) {
-                    CoverImageView(url: book.coverURL, title: book.title, cornerRadius: 8)
-                        .frame(width: 44, height: 44)
+                HStack(spacing: 4) {
+                    Button(action: onTap) {
+                        HStack(spacing: 10) {
+                            CoverImageView(url: book.coverURL, title: book.title, cornerRadius: 8)
+                                .frame(width: 44, height: 44)
+                                .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(book.title)
-                            .font(.system(.subheadline, design: .serif, weight: .semibold))
-                            .foregroundStyle(AppTheme.primaryText)
-                            .lineLimit(1)
-                        Text(track.title)
-                            .font(.caption)
-                            .foregroundStyle(AppTheme.secondaryText)
-                            .lineLimit(1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(book.title)
+                                    .font(.system(.subheadline, design: .serif, weight: .semibold))
+                                    .foregroundStyle(AppTheme.primaryText)
+                                    .lineLimit(1)
+                                Text(track.title)
+                                    .font(.caption)
+                                    .foregroundStyle(AppTheme.secondaryText)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .contentShape(Rectangle())
                     }
-
-                    Spacer(minLength: 4)
+                    .accessibilityLabel("Now Playing, \(book.title), \(track.title)")
 
                     Button {
                         player.skipBackward()
@@ -198,7 +204,8 @@ struct MiniPlayerBar: View {
                         Image(systemName: "gobackward.15")
                             .font(.title3)
                             .foregroundStyle(AppTheme.primaryText)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
 
                     Button {
@@ -206,15 +213,19 @@ struct MiniPlayerBar: View {
                     } label: {
                         if player.isBuffering {
                             ProgressView()
-                                .frame(width: 36, height: 36)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         } else {
                             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                                 .font(.title2)
                                 .foregroundStyle(AppTheme.accent)
-                                .frame(width: 36, height: 36)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                     }
+                    .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
                 }
+                .buttonStyle(AppPressStyle())
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
             }
@@ -227,8 +238,6 @@ struct MiniPlayerBar: View {
             .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onTap)
         }
     }
 }

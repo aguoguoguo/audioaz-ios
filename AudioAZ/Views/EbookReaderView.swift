@@ -2,6 +2,8 @@ import SwiftUI
 
 struct EbookReaderView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var downloads: DownloadManager
@@ -15,8 +17,11 @@ struct EbookReaderView: View {
     @State private var errorMessage: String?
     @State private var showTOC = false
     @State private var showTypography = false
+    @State private var chapterRequestID: UUID?
+    @ScaledMetric(relativeTo: .body) private var fontScale: CGFloat = 1
 
     private var theme: ReaderTheme { settings.readerTheme }
+    private var readerFontSize: CGFloat { settings.readerFontSize * fontScale }
 
     var body: some View {
         NavigationStack {
@@ -45,7 +50,7 @@ struct EbookReaderView: View {
 
                                 if let chapter = currentChapter {
                                     Text(chapter.title)
-                                        .font(.system(size: settings.readerFontSize + 6, weight: .bold, design: settings.readerFontStyle.design))
+                                        .font(.system(size: readerFontSize + 6, weight: .bold, design: settings.readerFontStyle.design))
                                         .foregroundStyle(theme.textColor)
                                         .padding(.bottom, 6)
                                 }
@@ -62,7 +67,9 @@ struct EbookReaderView: View {
                             .padding(.bottom, 110)
                         }
                         .onChange(of: currentChapterIndex) { _, _ in
-                            withAnimation { proxy.scrollTo("top", anchor: .top) }
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                                proxy.scrollTo("top", anchor: .top)
+                            }
                         }
                     }
                 }
@@ -94,7 +101,7 @@ struct EbookReaderView: View {
             }
             .sheet(isPresented: $showTypography) {
                 typographySheet
-                    .presentationDetents([.height(300)])
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(300), .large])
             }
             .task {
                 await loadManifest()
@@ -103,6 +110,7 @@ struct EbookReaderView: View {
                 syncChapterToPlayingTrack()
             }
         }
+        .preferredColorScheme(theme.colorScheme)
     }
 
     private var currentChapter: EbookChapter? {
@@ -116,7 +124,7 @@ struct EbookReaderView: View {
         case let .heading(level):
             Text(block.text)
                 .font(.system(
-                    size: settings.readerFontSize + (level <= 2 ? 5 : 2),
+                    size: readerFontSize + (level <= 2 ? 5 : 2),
                     weight: .bold,
                     design: settings.readerFontStyle.design
                 ))
@@ -124,15 +132,15 @@ struct EbookReaderView: View {
                 .padding(.top, 8)
         case .paragraph:
             Text(block.text)
-                .font(.system(size: settings.readerFontSize, design: settings.readerFontStyle.design))
+                .font(.system(size: readerFontSize, design: settings.readerFontStyle.design))
                 .foregroundStyle(theme.textColor)
-                .lineSpacing(settings.readerFontSize * 0.38)
+                .lineSpacing(readerFontSize * 0.38)
         case .quote:
             Text(block.text)
-                .font(.system(size: settings.readerFontSize - 1, design: settings.readerFontStyle.design))
+                .font(.system(size: readerFontSize - 1, design: settings.readerFontStyle.design))
                 .italic()
                 .foregroundStyle(theme.secondaryTextColor)
-                .lineSpacing(settings.readerFontSize * 0.32)
+                .lineSpacing(readerFontSize * 0.32)
                 .padding(.leading, 14)
                 .overlay(alignment: .leading) {
                     Rectangle().fill(AppTheme.accent.opacity(0.6)).frame(width: 3)
@@ -169,8 +177,9 @@ struct EbookReaderView: View {
 
     private var readerAudioBar: some View {
         let isThisBookPlaying = player.currentBook?.slug == book.slug
+        let isPlaying = isThisBookPlaying && player.isPlaying
 
-        return HStack(spacing: 14) {
+        return HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(isThisBookPlaying ? (player.currentTrack?.title ?? book.title) : book.title)
                     .font(.caption.weight(.semibold))
@@ -186,8 +195,8 @@ struct EbookReaderView: View {
                         .foregroundStyle(AppTheme.secondaryText)
                 }
             }
-
-            Spacer()
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if isThisBookPlaying {
                 Button {
@@ -195,7 +204,10 @@ struct EbookReaderView: View {
                 } label: {
                     Image(systemName: "gobackward.15")
                         .font(.body)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Skip backward")
             }
 
             Button {
@@ -206,10 +218,13 @@ struct EbookReaderView: View {
                     player.play(book: book, trackIndex: trackIdx)
                 }
             } label: {
-                Image(systemName: (isThisBookPlaying && player.isPlaying) ? "pause.circle.fill" : "play.circle.fill")
+                Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.title)
                     .foregroundStyle(AppTheme.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(isPlaying ? "Pause" : "Play")
 
             if isThisBookPlaying {
                 Button {
@@ -217,12 +232,17 @@ struct EbookReaderView: View {
                 } label: {
                     Image(systemName: "goforward.30")
                         .font(.body)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Skip forward")
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(AppTheme.primaryText)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
         .padding(.horizontal, 14)
@@ -331,9 +351,12 @@ struct EbookReaderView: View {
 
     private func selectChapter(index: Int) async {
         guard let manifest, manifest.chapters.indices.contains(index), let meta = book.ebook else { return }
+        let requestID = UUID()
+        chapterRequestID = requestID
         currentChapterIndex = index
         let chapter = manifest.chapters[index]
         isLoading = true
+        errorMessage = nil
         do {
             let html: String
             if let local = downloads.localEbookChapterHTML(slug: book.slug, chapterFile: chapter.file) {
@@ -344,8 +367,13 @@ struct EbookReaderView: View {
                     chapterFile: chapter.file
                 )
             }
-            blocks = EbookHTMLParser.parse(html)
+            guard !Task.isCancelled, chapterRequestID == requestID else { return }
+            let parsed = await Task.detached { EbookHTMLParser.parse(html) }.value
+            guard !Task.isCancelled, chapterRequestID == requestID else { return }
+            blocks = parsed
         } catch {
+            guard !Task.isCancelled, chapterRequestID == requestID else { return }
+            blocks = []
             errorMessage = error.localizedDescription
         }
         isLoading = false
