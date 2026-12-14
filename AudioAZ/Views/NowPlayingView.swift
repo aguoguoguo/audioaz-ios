@@ -15,6 +15,10 @@ struct NowPlayingView: View {
     @State private var showAddBookmark = false
     @State private var showJumpHistory = false
     @State private var bookmarkNote = ""
+    @State private var pendingBookmarkTrackIndex = 0
+    @State private var pendingBookmarkTrackId = 0
+    @State private var pendingBookmarkTrackTitle = ""
+    @State private var pendingBookmarkTimestamp: Double = 0
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
@@ -205,6 +209,10 @@ struct NowPlayingView: View {
 
                         Button {
                             bookmarkNote = ""
+                            pendingBookmarkTrackIndex = player.currentTrackIndex
+                            pendingBookmarkTrackId = track.id
+                            pendingBookmarkTrackTitle = track.title
+                            pendingBookmarkTimestamp = player.currentTime
                             showAddBookmark = true
                         } label: {
                             utilityItem(title: "Mark", icon: "bookmark")
@@ -252,17 +260,17 @@ struct NowPlayingView: View {
                             slug: book.slug,
                             bookTitle: book.title,
                             bookImageURL: book.imageURL,
-                            trackIndex: player.currentTrackIndex,
-                            trackId: track.id,
-                            trackTitle: track.title,
-                            timestamp: player.currentTime,
+                            trackIndex: pendingBookmarkTrackIndex,
+                            trackId: pendingBookmarkTrackId,
+                            trackTitle: pendingBookmarkTrackTitle,
+                            timestamp: pendingBookmarkTimestamp,
                             note: bookmarkNote.trimmingCharacters(in: .whitespacesAndNewlines)
                         )
                         library.addBookmark(mark)
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("\(track.title) at \(TimeFormatter.format(player.currentTime))")
+                    Text("\(pendingBookmarkTrackTitle) at \(TimeFormatter.format(pendingBookmarkTimestamp))")
                 }
             } else {
                 ContentUnavailableView("Nothing Playing", systemImage: "headphones")
