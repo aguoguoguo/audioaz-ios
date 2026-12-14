@@ -42,7 +42,11 @@ final class DownloadManager: ObservableObject {
     func isBookFullyDownloaded(_ book: AudiobookDetail) -> Bool {
         guard !book.tracks.isEmpty, let record = downloadedBooks[book.slug] else { return false }
         let ids = Set(book.tracks.map(\.id))
-        return ids.isSubset(of: record.downloadedTrackIds)
+        guard ids.isSubset(of: record.downloadedTrackIds) else { return false }
+        if book.ebook != nil && !record.ebookDownloaded {
+            return false
+        }
+        return true
     }
 
     func downloadedTrackCount(for slug: String) -> Int {
