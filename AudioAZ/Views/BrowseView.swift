@@ -471,6 +471,7 @@ struct AuthorDetailView: View {
 }
 
 struct CollectionDetailView: View {
+    @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var player: AudioPlayerManager
 
     let collection: CollectionSummary
@@ -480,41 +481,52 @@ struct CollectionDetailView: View {
     @State private var isLoading = true
 
     var body: some View {
-        List {
-            if let desc = detail?.description ?? collection.description, !desc.isEmpty {
-                Section {
-                    Text(desc)
-                        .font(.subheadline)
-                        .foregroundStyle(AppTheme.secondaryText)
-                }
-                .listRowBackground(AppTheme.surface)
-            }
-
-            Section("Books in Collection") {
-                if isLoading && detail == nil {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .listRowBackground(Color.clear)
-                } else {
-                    ForEach(detail?.items ?? []) { book in
-                        NavigationLink {
-                            BookDetailView(slug: book.slug, placeholderTitle: book.title, onOpenReader: onOpenReader)
-                        } label: {
-                            BookRowView(book: book)
+        Group {
+            if settings.kidsMode {
+                ContentUnavailableView(
+                    "Hidden in Kids Mode",
+                    systemImage: "figure.and.child.holdinghands",
+                    description: Text("Curated collections are hidden while Kids Mode is turned on.")
+                )
+            } else {
+                List {
+                    if let desc = detail?.description ?? collection.description, !desc.isEmpty {
+                        Section {
+                            Text(desc)
+                                .font(.subheadline)
+                                .foregroundStyle(AppTheme.secondaryText)
                         }
                         .listRowBackground(AppTheme.surface)
                     }
+
+                    Section("Books in Collection") {
+                        if isLoading && detail == nil {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .listRowBackground(Color.clear)
+                        } else {
+                            ForEach(detail?.items ?? []) { book in
+                                NavigationLink {
+                                    BookDetailView(slug: book.slug, placeholderTitle: book.title, onOpenReader: onOpenReader)
+                                } label: {
+                                    BookRowView(book: book)
+                                }
+                                .listRowBackground(AppTheme.surface)
+                            }
+                        }
+                    }
                 }
+                .scrollContentBackground(.hidden)
             }
         }
-        .scrollContentBackground(.hidden)
         .background(AppTheme.background.ignoresSafeArea())
         .navigationTitle(collection.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             Color.clear.frame(height: player.currentBook != nil ? 76 : 0)
         }
-        .task {
+        .task(id: settings.kidsMode) {
+            guard !settings.kidsMode else { return }
             isLoading = true
             detail = try? await AudioAZAPI.shared.fetchCollectionDetail(slug: collection.slug)
             isLoading = false

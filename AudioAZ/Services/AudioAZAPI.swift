@@ -40,6 +40,7 @@ actor AudioAZAPI {
     static let shared = AudioAZAPI()
     static let baseURL = "https://api.audioaz.com/v1"
     static let kidsGenreId = 28 // Children's Fiction
+    static let kidsSafeGenreIds: Set<Int> = [28, 29, 1, 9, 68, 79, 89, 168, 174, 182, 238, 239, 240, 241, 249]
 
     private let session: URLSession
     private let decoder: JSONDecoder
@@ -70,7 +71,17 @@ actor AudioAZAPI {
             URLQueryItem(name: "page", value: String(page)),
             URLQueryItem(name: "limit", value: String(limit)),
         ]
-        if let effectiveGenre = genreId ?? (kidsMode ? Self.kidsGenreId : nil) {
+        let effectiveGenre: Int?
+        if kidsMode {
+            if let genreId, Self.kidsSafeGenreIds.contains(genreId) {
+                effectiveGenre = genreId
+            } else {
+                effectiveGenre = Self.kidsGenreId
+            }
+        } else {
+            effectiveGenre = genreId
+        }
+        if let effectiveGenre {
             items.append(URLQueryItem(name: "genre_id", value: String(effectiveGenre)))
         }
         if let authorId {
@@ -109,11 +120,14 @@ actor AudioAZAPI {
     ) async throws -> [AudiobookSummary] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let items = [
+        var items = [
             URLQueryItem(name: "q", value: trimmed),
             URLQueryItem(name: "language_code", value: languageCode),
             URLQueryItem(name: "limit", value: String(limit)),
         ]
+        if kidsMode {
+            items.append(URLQueryItem(name: "genre_id", value: String(Self.kidsGenreId)))
+        }
         let envelope: APIEnvelope<SearchResultsData> = try await get(path: "/search", queryItems: items)
         if kidsMode {
             return envelope.data.items.filter { $0.isAdult != true }

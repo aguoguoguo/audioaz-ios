@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BookDetailView: View {
+    @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var player: AudioPlayerManager
@@ -24,7 +25,9 @@ struct BookDetailView: View {
                     descriptionSection(book)
                     chaptersSection(book)
                     bookmarksSection(book)
-                    collectionsSection(book)
+                    if !settings.kidsMode {
+                        collectionsSection(book)
+                    }
                 }
                 .padding(.vertical, 16)
                 .padding(.bottom, player.currentBook != nil ? 96 : 24)
@@ -214,15 +217,19 @@ struct BookDetailView: View {
                 }
                 if let genres = book.genres {
                     ForEach(genres, id: \.genre.id) { g in
-                        NavigationLink {
-                            GenreBooksView(
-                                genre: GenreItem(id: g.genre.id, slug: g.genre.slug, name: g.genre.name, parentId: nil, count: nil),
-                                onOpenReader: onOpenReader
-                            )
-                        } label: {
+                        if !settings.kidsMode || AudioAZAPI.kidsSafeGenreIds.contains(g.genre.id) {
+                            NavigationLink {
+                                GenreBooksView(
+                                    genre: GenreItem(id: g.genre.id, slug: g.genre.slug, name: g.genre.name, parentId: nil, count: nil),
+                                    onOpenReader: onOpenReader
+                                )
+                            } label: {
+                                badge(g.genre.name, icon: "tag")
+                            }
+                            .buttonStyle(.plain)
+                        } else {
                             badge(g.genre.name, icon: "tag")
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
