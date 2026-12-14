@@ -133,7 +133,7 @@ struct BrowseView: View {
 
                         Menu {
                             Button("Any Level") { selectedLevel = nil }
-                            ForEach(["A1", "A2", "B1", "B2", "C1"], id: \.self) { lvl in
+                            ForEach(["A2", "B1", "B2", "C1"], id: \.self) { lvl in
                                 Button(lvl) { selectedLevel = lvl }
                             }
                         } label: {

@@ -15,7 +15,7 @@ struct HomeView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
 
-    private let cefrLevels = ["A1", "A2", "B1", "B2", "C1"]
+    private let cefrLevels = ["A2", "B1", "B2", "C1"]
 
     var body: some View {
         NavigationStack {
