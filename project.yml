@@ -11,15 +11,13 @@ settings:
     MARKETING_VERSION: '1.0.0'
     CURRENT_PROJECT_VERSION: '1'
     DEVELOPMENT_TEAM: ''
+    ENABLE_DEBUG_DYLIB: 'NO'
 targets:
   AudioAZ:
     type: application
     platform: iOS
     sources:
       - path: AudioAZ
-        excludes:
-          - Resources/Assets.xcassets
-      - path: AudioAZ/Resources/Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aguoguoguo.AudioAZ
