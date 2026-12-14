@@ -39,6 +39,15 @@ final class AudioPlayerManager: ObservableObject {
         return currentTrackIndex + 1 < book.sortedTracks.count
     }
 
+    var currentBookJumpHistory: [PositionJumpEvent] {
+        guard let slug = currentBook?.slug else { return [] }
+        return libraryStore.jumpHistory(for: slug)
+    }
+
+    var latestJump: PositionJumpEvent? {
+        currentBookJumpHistory.first
+    }
+
     private let player = AVPlayer()
     private let libraryStore: LibraryStore
     private let downloadManager: DownloadManager
@@ -135,8 +144,24 @@ final class AudioPlayerManager: ObservableObject {
         updateNowPlayingInfo()
     }
 
-    func seek(to seconds: Double) {
+    func seek(to seconds: Double, reason: String? = "Scrub", recordJump: Bool = true) {
         let clamped = max(0, min(seconds, duration > 0 ? duration : seconds))
+        if recordJump,
+           let reason,
+           let book = currentBook,
+           let track = currentTrack,
+           abs(clamped - currentTime) >= 1.5 {
+            libraryStore.recordJump(PositionJumpEvent(
+                slug: book.slug,
+                fromTrackIndex: currentTrackIndex,
+                fromTrackTitle: track.title,
+                fromTime: currentTime,
+                toTrackIndex: currentTrackIndex,
+                toTrackTitle: track.title,
+                toTime: clamped,
+                reason: reason
+            ))
+        }
         currentTime = clamped
         let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -148,39 +173,119 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func skipForward() {
-        seek(to: currentTime + settingsStore.skipForwardSeconds)
+        let delta = settingsStore.skipForwardSeconds
+        seek(to: currentTime + delta, reason: "Skip +\(Int(delta))s")
     }
 
     func skipBackward() {
-        seek(to: currentTime - settingsStore.skipBackwardSeconds)
+        let delta = settingsStore.skipBackwardSeconds
+        seek(to: currentTime - delta, reason: "Skip -\(Int(delta))s")
     }
 
     func nextTrack() {
-        guard hasNextTrack else { return }
+        guard hasNextTrack, let book = currentBook else { return }
+        let tracks = book.sortedTracks
+        let nextIdx = currentTrackIndex + 1
+        if let fromTrack = currentTrack, tracks.indices.contains(nextIdx) {
+            libraryStore.recordJump(PositionJumpEvent(
+                slug: book.slug,
+                fromTrackIndex: currentTrackIndex,
+                fromTrackTitle: fromTrack.title,
+                fromTime: currentTime,
+                toTrackIndex: nextIdx,
+                toTrackTitle: tracks[nextIdx].title,
+                toTime: 0,
+                reason: "Next Chapter"
+            ))
+        }
         persistCurrentProgress(force: true)
-        currentTrackIndex += 1
+        currentTrackIndex = nextIdx
         loadAndPlayCurrentTrack(seekTo: 0)
     }
 
     func previousTrack() {
         if currentTime > 5 {
-            seek(to: 0)
+            seek(to: 0, reason: "Restart Chapter")
             return
         }
-        guard hasPreviousTrack else {
-            seek(to: 0)
+        guard hasPreviousTrack, let book = currentBook else {
+            seek(to: 0, reason: "Restart Chapter")
             return
+        }
+        let tracks = book.sortedTracks
+        let prevIdx = currentTrackIndex - 1
+        if let fromTrack = currentTrack, tracks.indices.contains(prevIdx) {
+            libraryStore.recordJump(PositionJumpEvent(
+                slug: book.slug,
+                fromTrackIndex: currentTrackIndex,
+                fromTrackTitle: fromTrack.title,
+                fromTime: currentTime,
+                toTrackIndex: prevIdx,
+                toTrackTitle: tracks[prevIdx].title,
+                toTime: 0,
+                reason: "Previous Chapter"
+            ))
         }
         persistCurrentProgress(force: true)
-        currentTrackIndex -= 1
+        currentTrackIndex = prevIdx
         loadAndPlayCurrentTrack(seekTo: 0)
     }
 
     func selectTrack(at index: Int) {
-        guard let book = currentBook, book.sortedTracks.indices.contains(index) else { return }
+        guard let book = currentBook else { return }
+        let tracks = book.sortedTracks
+        guard tracks.indices.contains(index) else { return }
+        if index != currentTrackIndex, let fromTrack = currentTrack {
+            libraryStore.recordJump(PositionJumpEvent(
+                slug: book.slug,
+                fromTrackIndex: currentTrackIndex,
+                fromTrackTitle: fromTrack.title,
+                fromTime: currentTime,
+                toTrackIndex: index,
+                toTrackTitle: tracks[index].title,
+                toTime: 0,
+                reason: "Chapter Select"
+            ))
+        }
         persistCurrentProgress(force: true)
         currentTrackIndex = index
         loadAndPlayCurrentTrack(seekTo: 0)
+    }
+
+    func undoLastJump() {
+        guard let event = latestJump else { return }
+        libraryStore.removeJump(event)
+        restorePosition(trackIndex: event.fromTrackIndex, time: event.fromTime, recordJump: false)
+    }
+
+    func restorePosition(trackIndex: Int, time: Double, reason: String = "Jump Back", recordJump: Bool = true) {
+        guard let book = currentBook else { return }
+        let tracks = book.sortedTracks
+        guard tracks.indices.contains(trackIndex) else { return }
+        if trackIndex == currentTrackIndex {
+            seek(to: time, reason: reason, recordJump: recordJump)
+        } else {
+            if recordJump, let fromTrack = currentTrack {
+                libraryStore.recordJump(PositionJumpEvent(
+                    slug: book.slug,
+                    fromTrackIndex: currentTrackIndex,
+                    fromTrackTitle: fromTrack.title,
+                    fromTime: currentTime,
+                    toTrackIndex: trackIndex,
+                    toTrackTitle: tracks[trackIndex].title,
+                    toTime: time,
+                    reason: reason
+                ))
+            }
+            persistCurrentProgress(force: true)
+            currentTrackIndex = trackIndex
+            loadAndPlayCurrentTrack(seekTo: time)
+        }
+    }
+
+    func clearCurrentBookJumpHistory() {
+        guard let slug = currentBook?.slug else { return }
+        libraryStore.clearJumpHistory(for: slug)
     }
 
     // MARK: - Sleep Timer

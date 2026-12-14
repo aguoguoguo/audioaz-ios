@@ -57,7 +57,11 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section("Playback Defaults") {
+                Section {
+                    Toggle(isOn: $settings.showSkipHistory) {
+                        Label("Time Skip History & Undo", systemImage: "clock.arrow.circlepath")
+                    }
+
                     Picker("Default Speed", selection: $settings.defaultPlaybackRate) {
                         ForEach(speedChoices, id: \.self) { rate in
                             Text(String(format: "%.2gx", rate)).tag(rate)
@@ -75,6 +79,10 @@ struct SettingsView: View {
                             Text("\(Int(sec)) seconds").tag(sec)
                         }
                     }
+                } header: {
+                    Text("Playback")
+                } footer: {
+                    Text("Records every scrub, skip, and chapter jump while listening so you can undo an accidental skip in one tap or browse your jump history.")
                 }
 
                 Section("Storage & Data") {

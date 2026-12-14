@@ -5,6 +5,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var progressBySlug: [String: ListeningProgress] = [:]
     @Published private(set) var savedBooks: [AudiobookSummary] = []
     @Published private(set) var bookmarksBySlug: [String: [Bookmark]] = [:]
+    @Published private(set) var jumpHistoryBySlug: [String: [PositionJumpEvent]] = [:]
 
     private let storageURL: URL
     private let encoder = JSONEncoder()
@@ -14,6 +15,7 @@ final class LibraryStore: ObservableObject {
         var progressBySlug: [String: ListeningProgress]
         var savedBooks: [AudiobookSummary]
         var bookmarksBySlug: [String: [Bookmark]]
+        var jumpHistoryBySlug: [String: [PositionJumpEvent]]?
     }
 
     init(storageURL: URL? = nil) {
@@ -52,6 +54,10 @@ final class LibraryStore: ObservableObject {
 
     func bookmarks(for slug: String) -> [Bookmark] {
         (bookmarksBySlug[slug] ?? []).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    func jumpHistory(for slug: String) -> [PositionJumpEvent] {
+        jumpHistoryBySlug[slug] ?? []
     }
 
     // MARK: - Mutations
@@ -125,6 +131,32 @@ final class LibraryStore: ObservableObject {
         persist()
     }
 
+    func recordJump(_ event: PositionJumpEvent) {
+        var list = jumpHistoryBySlug[event.slug] ?? []
+        list.insert(event, at: 0)
+        if list.count > 50 {
+            list = Array(list.prefix(50))
+        }
+        jumpHistoryBySlug[event.slug] = list
+        persist()
+    }
+
+    func removeJump(_ event: PositionJumpEvent) {
+        guard var list = jumpHistoryBySlug[event.slug] else { return }
+        list.removeAll { $0.id == event.id }
+        if list.isEmpty {
+            jumpHistoryBySlug.removeValue(forKey: event.slug)
+        } else {
+            jumpHistoryBySlug[event.slug] = list
+        }
+        persist()
+    }
+
+    func clearJumpHistory(for slug: String) {
+        jumpHistoryBySlug.removeValue(forKey: slug)
+        persist()
+    }
+
     // MARK: - Persistence
 
     private func load() {
@@ -135,13 +167,15 @@ final class LibraryStore: ObservableObject {
         progressBySlug = snap.progressBySlug
         savedBooks = snap.savedBooks
         bookmarksBySlug = snap.bookmarksBySlug
+        jumpHistoryBySlug = snap.jumpHistoryBySlug ?? [:]
     }
 
     private func persist() {
         let snap = Snapshot(
             progressBySlug: progressBySlug,
             savedBooks: savedBooks,
-            bookmarksBySlug: bookmarksBySlug
+            bookmarksBySlug: bookmarksBySlug,
+            jumpHistoryBySlug: jumpHistoryBySlug
         )
         guard let data = try? encoder.encode(snap) else { return }
         try? data.write(to: storageURL, options: .atomic)

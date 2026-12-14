@@ -184,4 +184,37 @@ final class AudioAZTests: XCTestCase {
         XCTAssertEqual(TimeFormatter.format(3661), "1:01:01")
         XCTAssertEqual(TimeFormatter.formatHoursMinutes(5400), "1h 30m")
     }
+
+    @MainActor
+    func testJumpHistoryPersistenceAndCap() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("audioaz-jumps-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let store = LibraryStore(storageURL: tmp)
+        for i in 0..<55 {
+            store.recordJump(PositionJumpEvent(
+                slug: "dracula-by-bram-stoker",
+                fromTrackIndex: 0,
+                fromTrackTitle: "Chapter 1",
+                fromTime: Double(i * 10),
+                toTrackIndex: 0,
+                toTrackTitle: "Chapter 1",
+                toTime: Double(i * 10 + 30),
+                reason: "Skip +30s"
+            ))
+        }
+
+        let reloaded = LibraryStore(storageURL: tmp)
+        let jumps = reloaded.jumpHistory(for: "dracula-by-bram-stoker")
+        XCTAssertEqual(jumps.count, 50)
+        XCTAssertEqual(jumps.first?.fromTime, 540)
+
+        if let first = jumps.first {
+            reloaded.removeJump(first)
+        }
+        XCTAssertEqual(reloaded.jumpHistory(for: "dracula-by-bram-stoker").count, 49)
+        reloaded.clearJumpHistory(for: "dracula-by-bram-stoker")
+        XCTAssertTrue(reloaded.jumpHistory(for: "dracula-by-bram-stoker").isEmpty)
+    }
 }

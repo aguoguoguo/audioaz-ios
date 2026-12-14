@@ -484,6 +484,47 @@ struct DownloadedBookRecord: Codable, Identifiable, Hashable, Sendable {
     var updatedAt: Date
 }
 
+struct PositionJumpEvent: Codable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let slug: String
+    let fromTrackIndex: Int
+    let fromTrackTitle: String
+    let fromTime: Double
+    let toTrackIndex: Int
+    let toTrackTitle: String
+    let toTime: Double
+    let reason: String
+    let timestamp: Date
+
+    init(
+        id: UUID = UUID(),
+        slug: String,
+        fromTrackIndex: Int,
+        fromTrackTitle: String,
+        fromTime: Double,
+        toTrackIndex: Int,
+        toTrackTitle: String,
+        toTime: Double,
+        reason: String,
+        timestamp: Date = Date()
+    ) {
+        self.id = id
+        self.slug = slug
+        self.fromTrackIndex = fromTrackIndex
+        self.fromTrackTitle = fromTrackTitle
+        self.fromTime = fromTime
+        self.toTrackIndex = toTrackIndex
+        self.toTrackTitle = toTrackTitle
+        self.toTime = toTime
+        self.reason = reason
+        self.timestamp = timestamp
+    }
+
+    var isSameTrack: Bool {
+        fromTrackIndex == toTrackIndex
+    }
+}
+
 enum SleepTimerOption: String, CaseIterable, Identifiable, Sendable {
     case off = "Off"
     case fiveMinutes = "5 min"

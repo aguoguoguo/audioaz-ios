@@ -13,6 +13,7 @@ struct NowPlayingView: View {
     @State private var showChapters = false
     @State private var showSleepTimer = false
     @State private var showAddBookmark = false
+    @State private var showJumpHistory = false
     @State private var bookmarkNote = ""
 
     private let rates: [Double] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
@@ -52,6 +53,12 @@ struct NowPlayingView: View {
                             .foregroundStyle(.red)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
+                    }
+
+                    let bookJumps = library.jumpHistory(for: book.slug)
+                    if settings.showSkipHistory, let lastJump = bookJumps.first {
+                        undoJumpPill(lastJump)
+                            .padding(.horizontal, 24)
                     }
 
                     // Scrubber
@@ -183,6 +190,19 @@ struct NowPlayingView: View {
                             }
                         }
 
+                        if settings.showSkipHistory {
+                            Button {
+                                showJumpHistory = true
+                            } label: {
+                                let count = bookJumps.count
+                                utilityItem(
+                                    title: count > 0 ? "Skips (\(count))" : "Skips",
+                                    icon: "clock.arrow.circlepath",
+                                    active: count > 0
+                                )
+                            }
+                        }
+
                         Button {
                             bookmarkNote = ""
                             showAddBookmark = true
@@ -214,6 +234,9 @@ struct NowPlayingView: View {
                 }
                 .sheet(isPresented: $showChapters) {
                     chaptersSheet(book: book)
+                }
+                .sheet(isPresented: $showJumpHistory) {
+                    jumpHistorySheet(book: book)
                 }
                 .confirmationDialog("Sleep Timer", isPresented: $showSleepTimer, titleVisibility: .visible) {
                     ForEach(SleepTimerOption.allCases) { option in
@@ -284,6 +307,138 @@ struct NowPlayingView: View {
             return "\(prefix).\(s)"
         }
         return "\(prefix).15"
+    }
+
+    private func undoJumpPill(_ jump: PositionJumpEvent) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                player.undoLastJump()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.uturn.backward.circle.fill")
+                        .foregroundStyle(AppTheme.accent)
+                    let target = jump.isSameTrack
+                        ? TimeFormatter.format(jump.fromTime)
+                        : "\(jump.fromTrackTitle) · \(TimeFormatter.format(jump.fromTime))"
+                    Text("Undo \(jump.reason) · back to \(target)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
+
+            Button {
+                showJumpHistory = true
+            } label: {
+                Text("All")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(AppTheme.accent.opacity(0.14), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(AppTheme.surface, in: Capsule())
+        .overlay(Capsule().stroke(AppTheme.hairline, lineWidth: 1))
+    }
+
+    private func jumpHistorySheet(book: AudiobookDetail) -> some View {
+        let jumps = library.jumpHistory(for: book.slug)
+        return NavigationStack {
+            Group {
+                if jumps.isEmpty {
+                    ContentUnavailableView(
+                        "No Time Skips Yet",
+                        systemImage: "clock.arrow.circlepath",
+                        description: Text("Whenever you scrub, skip, or change chapters, your previous position will be saved here so you can jump back in one tap.")
+                    )
+                } else {
+                    List {
+                        Section {
+                            ForEach(jumps) { jump in
+                                Button {
+                                    player.restorePosition(
+                                        trackIndex: jump.fromTrackIndex,
+                                        time: jump.fromTime,
+                                        reason: "Jump Back"
+                                    )
+                                    showJumpHistory = false
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack {
+                                            Text(jump.reason)
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(AppTheme.accent)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 2)
+                                                .background(AppTheme.accent.opacity(0.14), in: Capsule())
+                                            Spacer()
+                                            Text(jump.timestamp, style: .relative)
+                                                .font(.caption2)
+                                                .foregroundStyle(AppTheme.secondaryText)
+                                        }
+
+                                        HStack(spacing: 6) {
+                                            Text(TimeFormatter.format(jump.fromTime))
+                                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                                .foregroundStyle(AppTheme.primaryText)
+                                            Image(systemName: "arrow.right")
+                                                .font(.caption2)
+                                                .foregroundStyle(AppTheme.secondaryText)
+                                            Text(TimeFormatter.format(jump.toTime))
+                                                .font(.subheadline.monospacedDigit())
+                                                .foregroundStyle(AppTheme.secondaryText)
+                                            Spacer()
+                                            Text("Jump back")
+                                                .font(.caption.weight(.medium))
+                                                .foregroundStyle(AppTheme.accent)
+                                        }
+
+                                        if jump.isSameTrack {
+                                            Text(jump.fromTrackTitle)
+                                                .font(.caption)
+                                                .foregroundStyle(AppTheme.secondaryText)
+                                                .lineLimit(1)
+                                        } else {
+                                            Text("\(jump.fromTrackTitle) → \(jump.toTrackTitle)")
+                                                .font(.caption)
+                                                .foregroundStyle(AppTheme.secondaryText)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                                .listRowBackground(AppTheme.surface)
+                            }
+                        } header: {
+                            Text("Tap any skip to jump back to where you were")
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(AppTheme.background.ignoresSafeArea())
+            .navigationTitle("Time Skip History")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if !jumps.isEmpty {
+                        Button("Clear", role: .destructive) {
+                            player.clearCurrentBookJumpHistory()
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { showJumpHistory = false }
+                }
+            }
+        }
     }
 
     private func chaptersSheet(book: AudiobookDetail) -> some View {

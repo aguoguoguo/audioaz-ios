@@ -78,6 +78,9 @@ final class SettingsStore: ObservableObject {
     @Published var skipForwardSeconds: Double {
         didSet { UserDefaults.standard.set(skipForwardSeconds, forKey: Keys.skipForwardSeconds) }
     }
+    @Published var showSkipHistory: Bool {
+        didSet { UserDefaults.standard.set(showSkipHistory, forKey: Keys.showSkipHistory) }
+    }
     @Published var readerFontSize: Double {
         didSet { UserDefaults.standard.set(readerFontSize, forKey: Keys.readerFontSize) }
     }
@@ -95,6 +98,7 @@ final class SettingsStore: ObservableObject {
         static let defaultPlaybackRate = "audioaz.defaultPlaybackRate"
         static let skipBackwardSeconds = "audioaz.skipBackwardSeconds"
         static let skipForwardSeconds = "audioaz.skipForwardSeconds"
+        static let showSkipHistory = "audioaz.showSkipHistory"
         static let readerFontSize = "audioaz.readerFontSize"
         static let readerFontStyle = "audioaz.readerFontStyle"
         static let readerTheme = "audioaz.readerTheme"
@@ -111,6 +115,11 @@ final class SettingsStore: ObservableObject {
         self.skipBackwardSeconds = savedBack > 0 ? savedBack : 15
         let savedFwd = d.double(forKey: Keys.skipForwardSeconds)
         self.skipForwardSeconds = savedFwd > 0 ? savedFwd : 30
+        if d.object(forKey: Keys.showSkipHistory) == nil {
+            self.showSkipHistory = true
+        } else {
+            self.showSkipHistory = d.bool(forKey: Keys.showSkipHistory)
+        }
         let savedSize = d.double(forKey: Keys.readerFontSize)
         self.readerFontSize = savedSize >= 12 ? savedSize : 18
         self.readerFontStyle = ReaderFontStyle(rawValue: d.string(forKey: Keys.readerFontStyle) ?? "") ?? .serif
