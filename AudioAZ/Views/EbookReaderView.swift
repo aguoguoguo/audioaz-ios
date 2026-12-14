@@ -360,11 +360,22 @@ struct EbookReaderView: View {
 
     private func syncedChapterIndex(in manifest: EbookManifest) -> Int? {
         guard player.currentBook?.slug == book.slug, let track = player.currentTrack else { return nil }
+        if let mappedChapterN = manifest.tracks?.first(where: { $0.order == track.order })?.chapters.first,
+           let idx = manifest.chapters.firstIndex(where: { $0.n == mappedChapterN }) {
+            return idx
+        }
         return manifest.chapters.firstIndex { $0.trackOrder == track.order }
     }
 
     private func matchingTrackIndex(for chapter: EbookChapter?) -> Int? {
-        guard let order = chapter?.trackOrder else { return nil }
-        return book.sortedTracks.firstIndex { $0.order == order }
+        guard let chapter else { return nil }
+        if let order = chapter.trackOrder,
+           let idx = book.sortedTracks.firstIndex(where: { $0.order == order }) {
+            return idx
+        }
+        if let mappedOrder = manifest?.tracks?.first(where: { $0.chapters.contains(chapter.n) })?.order {
+            return book.sortedTracks.firstIndex { $0.order == mappedOrder }
+        }
+        return nil
     }
 }
