@@ -221,7 +221,13 @@ struct LibraryView: View {
                     ForEach(library.allBookmarks) { mark in
                         Button {
                             Task {
-                                if let detail = downloads.downloadedBooks[mark.slug]?.book ?? (try? await AudioAZAPI.shared.fetchAudiobookDetail(slug: mark.slug)) {
+                                let detail: AudiobookDetail?
+                                if let local = downloads.downloadedBooks[mark.slug]?.book {
+                                    detail = local
+                                } else {
+                                    detail = try? await AudioAZAPI.shared.fetchAudiobookDetail(slug: mark.slug)
+                                }
+                                if let detail {
                                     player.play(book: detail, trackIndex: mark.trackIndex, startTime: mark.timestamp)
                                 }
                             }
