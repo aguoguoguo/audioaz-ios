@@ -176,7 +176,7 @@ actor AudioAZAPI {
     func fetchCollections(languageCode: String = "en") async throws -> [CollectionSummary] {
         let envelope: APIEnvelope<[CollectionSummary]> = try await get(
             path: "/collections",
-            queryItems: [URLQueryItem(name: "lang", value: languageCode)]
+            queryItems: [URLQueryItem(name: "locale", value: languageCode)]
         )
         return envelope.data
     }
