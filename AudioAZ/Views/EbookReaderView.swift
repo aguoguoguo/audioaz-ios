@@ -110,6 +110,7 @@ struct EbookReaderView: View {
                 syncChapterToPlayingTrack()
             }
         }
+        .preferredColorScheme(theme.colorScheme)
     }
 
     private var currentChapter: EbookChapter? {
@@ -176,8 +177,9 @@ struct EbookReaderView: View {
 
     private var readerAudioBar: some View {
         let isThisBookPlaying = player.currentBook?.slug == book.slug
+        let isPlaying = isThisBookPlaying && player.isPlaying
 
-        return HStack(spacing: 14) {
+        return HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(isThisBookPlaying ? (player.currentTrack?.title ?? book.title) : book.title)
                     .font(.caption.weight(.semibold))
@@ -193,8 +195,8 @@ struct EbookReaderView: View {
                         .foregroundStyle(AppTheme.secondaryText)
                 }
             }
-
-            Spacer()
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if isThisBookPlaying {
                 Button {
@@ -202,7 +204,10 @@ struct EbookReaderView: View {
                 } label: {
                     Image(systemName: "gobackward.15")
                         .font(.body)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Skip backward")
             }
 
             Button {
@@ -213,10 +218,13 @@ struct EbookReaderView: View {
                     player.play(book: book, trackIndex: trackIdx)
                 }
             } label: {
-                Image(systemName: (isThisBookPlaying && player.isPlaying) ? "pause.circle.fill" : "play.circle.fill")
+                Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.title)
                     .foregroundStyle(AppTheme.accent)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel(isPlaying ? "Pause" : "Play")
 
             if isThisBookPlaying {
                 Button {
@@ -224,12 +232,17 @@ struct EbookReaderView: View {
                 } label: {
                     Image(systemName: "goforward.30")
                         .font(.body)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Skip forward")
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(AppTheme.primaryText)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
         .padding(.horizontal, 14)

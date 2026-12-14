@@ -3,6 +3,12 @@ import XCTest
 
 final class AudioAZTests: XCTestCase {
 
+    func testReaderThemeColorScheme() {
+        XCTAssertEqual(ReaderTheme.paper.colorScheme, .light)
+        XCTAssertEqual(ReaderTheme.sepia.colorScheme, .light)
+        XCTAssertEqual(ReaderTheme.night.colorScheme, .dark)
+    }
+
     func testDecodeAudiobookDetailPayload() throws {
         let json = """
         {
