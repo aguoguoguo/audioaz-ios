@@ -12,6 +12,7 @@ struct RootTabView: View {
     @State private var selectedTab: MainTab = .home
     @State private var showNowPlaying = false
     @State private var readerBook: AudiobookDetail?
+    @State private var pendingReaderBook: AudiobookDetail?
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -47,12 +48,13 @@ struct RootTabView: View {
                 .padding(.bottom, 49)
             }
         }
-        .sheet(isPresented: $showNowPlaying) {
+        .sheet(isPresented: $showNowPlaying, onDismiss: {
+            readerBook = pendingReaderBook
+            pendingReaderBook = nil
+        }) {
             NowPlayingView(onOpenReader: { book in
+                pendingReaderBook = book
                 showNowPlaying = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    readerBook = book
-                }
             })
         }
         .fullScreenCover(item: $readerBook) { book in

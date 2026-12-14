@@ -8,7 +8,16 @@ struct BrowseView: View {
 
     @State private var searchText = ""
     @State private var searchResults: [AudiobookSummary] = []
-    @State private var isSearching = false
+    @State private var completedSearch: String?
+    @State private var searchFailed = false
+
+    private var searchQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchID: String {
+        "\(settings.languageCode)-\(settings.kidsMode)-\(searchQuery)"
+    }
 
     @State private var sort: AudiobookSort = .popular
     @State private var readAlongOnly = false
@@ -33,7 +42,7 @@ struct BrowseView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !searchQuery.isEmpty {
                     searchResultsList
                 } else {
                     VStack(spacing: 0) {
@@ -60,7 +69,7 @@ struct BrowseView: View {
             .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Browse")
             .searchable(text: $searchText, prompt: "Search titles, authors, topics")
-            .task(id: searchText) {
+            .task(id: searchID) {
                 await performDebouncedSearch()
             }
             .task(id: "\(settings.languageCode)-\(settings.kidsMode)-\(sort.rawValue)-\(readAlongOnly)-\(selectedLevel ?? "")") {
@@ -79,15 +88,18 @@ struct BrowseView: View {
 
     private var searchResultsList: some View {
         List {
-            if isSearching && searchResults.isEmpty {
+            if completedSearch != searchID {
                 HStack {
                     Spacer()
                     ProgressView("Searching AudioAZ…")
                     Spacer()
                 }
                 .listRowBackground(Color.clear)
+            } else if searchFailed {
+                ContentUnavailableView("Couldn't Search AudioAZ", systemImage: "wifi.exclamationmark")
+                    .listRowBackground(Color.clear)
             } else if searchResults.isEmpty {
-                ContentUnavailableView.search(text: searchText)
+                ContentUnavailableView.search(text: searchQuery)
                     .listRowBackground(Color.clear)
             } else {
                 ForEach(searchResults) { book in
@@ -247,20 +259,25 @@ struct BrowseView: View {
     // MARK: - Data Fetching
 
     private func performDebouncedSearch() async {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            searchResults = []
-            return
+        let query = searchQuery
+        let id = searchID
+        completedSearch = nil
+        guard !query.isEmpty else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(250))
+            let results = try await AudioAZAPI.shared.searchAudiobooks(
+                query: query,
+                languageCode: settings.languageCode,
+                kidsMode: settings.kidsMode
+            )
+            guard !Task.isCancelled, id == searchID else { return }
+            searchResults = results
+            searchFailed = false
+        } catch {
+            guard !Task.isCancelled, id == searchID else { return }
+            searchFailed = true
         }
-        try? await Task.sleep(nanoseconds: 250_000_000)
-        if Task.isCancelled { return }
-        isSearching = true
-        searchResults = (try? await AudioAZAPI.shared.searchAudiobooks(
-            query: query,
-            languageCode: settings.languageCode,
-            kidsMode: settings.kidsMode
-        )) ?? []
-        isSearching = false
+        completedSearch = id
     }
 
     private func loadCatalog(reset: Bool) async {
