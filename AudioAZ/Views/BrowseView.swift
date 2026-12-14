@@ -402,7 +402,10 @@ struct AuthorDetailView: View {
 
     @State private var profile: AuthorProfile?
     @State private var books: [AudiobookSummary] = []
+    @State private var page = 1
+    @State private var hasMore = false
     @State private var isLoading = true
+    @State private var isLoadingMore = false
 
     var body: some View {
         List {
@@ -442,6 +445,17 @@ struct AuthorDetailView: View {
                             BookRowView(book: book)
                         }
                         .listRowBackground(AppTheme.surface)
+                        .onAppear {
+                            if book.id == books.last?.id, hasMore, !isLoadingMore {
+                                Task { await loadBooks(reset: false) }
+                            }
+                        }
+                    }
+
+                    if isLoadingMore {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .listRowBackground(Color.clear)
                     }
                 }
             }
@@ -453,19 +467,41 @@ struct AuthorDetailView: View {
         .safeAreaInset(edge: .bottom) {
             Color.clear.frame(height: player.currentBook != nil ? 76 : 0)
         }
-        .task {
+        .task(id: "\(settings.languageCode)-\(settings.kidsMode)") {
             isLoading = true
             async let p = AudioAZAPI.shared.fetchAuthorDetail(slug: authorSlug)
-            async let b = AudioAZAPI.shared.fetchAudiobooks(
-                languageCode: settings.languageCode,
-                sort: .popular,
-                authorId: authorId,
-                kidsMode: settings.kidsMode,
-                limit: 40
-            )
             profile = try? await p
-            books = (try? await b)?.items ?? []
+            await loadBooks(reset: true)
             isLoading = false
+        }
+    }
+
+    private func loadBooks(reset: Bool) async {
+        if reset {
+            page = 1
+        } else {
+            isLoadingMore = true
+        }
+        defer { isLoadingMore = false }
+        if let result = try? await AudioAZAPI.shared.fetchAudiobooks(
+            languageCode: settings.languageCode,
+            sort: .popular,
+            authorId: authorId,
+            kidsMode: settings.kidsMode,
+            page: page,
+            limit: 40
+        ) {
+            if reset {
+                books = result.items
+            } else {
+                let existing = Set(books.map(\.id))
+                books.append(contentsOf: result.items.filter { !existing.contains($0.id) })
+            }
+            hasMore = result.hasMore ?? (result.items.count >= 40)
+            page += 1
+        } else if reset {
+            books = []
+            hasMore = false
         }
     }
 }
@@ -478,7 +514,11 @@ struct CollectionDetailView: View {
     let onOpenReader: (AudiobookDetail) -> Void
 
     @State private var detail: CollectionDetail?
+    @State private var items: [AudiobookSummary] = []
+    @State private var page = 1
+    @State private var hasMore = false
     @State private var isLoading = true
+    @State private var isLoadingMore = false
 
     var body: some View {
         Group {
@@ -500,18 +540,29 @@ struct CollectionDetailView: View {
                     }
 
                     Section("Books in Collection") {
-                        if isLoading && detail == nil {
+                        if isLoading && items.isEmpty {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
                                 .listRowBackground(Color.clear)
                         } else {
-                            ForEach(detail?.items ?? []) { book in
+                            ForEach(items) { book in
                                 NavigationLink {
                                     BookDetailView(slug: book.slug, placeholderTitle: book.title, onOpenReader: onOpenReader)
                                 } label: {
                                     BookRowView(book: book)
                                 }
                                 .listRowBackground(AppTheme.surface)
+                                .onAppear {
+                                    if book.id == items.last?.id, hasMore, !isLoadingMore {
+                                        Task { await loadCollection(reset: false) }
+                                    }
+                                }
+                            }
+
+                            if isLoadingMore {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                                    .listRowBackground(Color.clear)
                             }
                         }
                     }
@@ -528,8 +579,32 @@ struct CollectionDetailView: View {
         .task(id: settings.kidsMode) {
             guard !settings.kidsMode else { return }
             isLoading = true
-            detail = try? await AudioAZAPI.shared.fetchCollectionDetail(slug: collection.slug)
+            await loadCollection(reset: true)
             isLoading = false
+        }
+    }
+
+    private func loadCollection(reset: Bool) async {
+        if reset {
+            page = 1
+        } else {
+            isLoadingMore = true
+        }
+        defer { isLoadingMore = false }
+        if let result = try? await AudioAZAPI.shared.fetchCollectionDetail(slug: collection.slug, page: page, limit: 40) {
+            detail = result
+            if reset {
+                items = result.items
+            } else {
+                let existing = Set(items.map(\.id))
+                items.append(contentsOf: result.items.filter { !existing.contains($0.id) })
+            }
+            let expectedTotal = result.total ?? result.bookCount ?? items.count
+            hasMore = items.count < expectedTotal && !result.items.isEmpty
+            page += 1
+        } else if reset {
+            items = []
+            hasMore = false
         }
     }
 }

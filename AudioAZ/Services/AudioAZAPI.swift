@@ -181,9 +181,15 @@ actor AudioAZAPI {
         return envelope.data
     }
 
-    func fetchCollectionDetail(slug: String) async throws -> CollectionDetail {
+    func fetchCollectionDetail(slug: String, page: Int = 1, limit: Int = 40) async throws -> CollectionDetail {
         let encoded = slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? slug
-        let envelope: APIEnvelope<CollectionDetail> = try await get(path: "/collections/\(encoded)")
+        let envelope: APIEnvelope<CollectionDetail> = try await get(
+            path: "/collections/\(encoded)",
+            queryItems: [
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "limit", value: String(limit)),
+            ]
+        )
         return envelope.data
     }
 

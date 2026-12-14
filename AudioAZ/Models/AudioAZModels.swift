@@ -222,13 +222,14 @@ struct CollectionDetail: Decodable {
     let shortTitle: String?
     let description: String?
     let bookCount: Int?
+    let total: Int?
     let covers: [String]?
     let items: [AudiobookSummary]
 
     var displayTitle: String { shortTitle ?? title }
 
     enum CodingKeys: String, CodingKey {
-        case slug, title, description, covers, items
+        case slug, title, description, covers, items, total
         case shortTitle = "short_title"
         case bookCount = "book_count"
     }
