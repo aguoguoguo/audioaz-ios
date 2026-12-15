@@ -198,7 +198,7 @@ struct BrowseView: View {
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .foregroundStyle(active ? .white : AppTheme.primaryText)
+            .foregroundStyle(active ? AppTheme.onAccent : AppTheme.primaryText)
             .background(active ? AppTheme.accent : AppTheme.surface, in: Capsule())
             .overlay(
                 Capsule().stroke(active ? Color.clear : AppTheme.hairline, lineWidth: 1)

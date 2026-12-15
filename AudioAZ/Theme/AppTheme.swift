@@ -2,63 +2,35 @@ import SwiftUI
 import UIKit
 
 enum AppTheme {
-    static let background = Color(
-        uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.118, green: 0.090, blue: 0.071, alpha: 1) // #1E1712
-                : UIColor(red: 0.973, green: 0.961, blue: 0.933, alpha: 1) // #F8F5EE
-        }
-    )
+    // Catppuccin Latte / Mocha: https://catppuccin.com/palette
+    static let background = adaptive(0xEFF1F5, 0x1E1E2E)      // Base
+    static let surface = adaptive(0xE6E9EF, 0x181825)         // Mantle
+    static let surfaceElevated = adaptive(0xCCD0DA, 0x313244) // Surface 0
+    static let accent = Color("AccentColor")                  // Mauve
+    static let onAccent = adaptive(0xFFFFFF, 0x1E1E2E)
+    static let primaryText = adaptive(0x4C4F69, 0xCDD6F4)     // Text
+    static let secondaryText = adaptive(0x5C5F77, 0xA6ADC8)   // Subtext 1 / 0
+    static let hairline = adaptive(0xBCC0CC, 0x45475A)         // Surface 1
+    static let kidsAccent = adaptive(0x40A02B, 0xA6E3A1)       // Green
+    static let onKidsAccent = Color(uiColor: uiColor(0x181825)) // Mocha Mantle
+    static let error = adaptive(0xD20F39, 0xF38BA8)           // Red
 
-    static let surface = Color(
-        uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.165, green: 0.129, blue: 0.106, alpha: 1) // #2A211B
-                : UIColor(red: 1.000, green: 0.996, blue: 0.988, alpha: 1) // #FFFEFC
-        }
-    )
+    enum Reader {
+        static let sepiaWash = Color(uiColor: uiColor(0xDC8A78)) // Latte Rosewater
+    }
 
-    static let surfaceElevated = Color(
-        uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.212, green: 0.169, blue: 0.137, alpha: 1)
-                : UIColor(red: 0.945, green: 0.925, blue: 0.886, alpha: 1)
-        }
-    )
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(uiColor: UIColor { trait in
+            uiColor(trait.userInterfaceStyle == .dark ? dark : light)
+        })
+    }
 
-    static let accent = Color(
-        uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.878, green: 0.522, blue: 0.333, alpha: 1) // #E08555
-                : UIColor(red: 0.769, green: 0.388, blue: 0.243, alpha: 1) // #C4633E
-        }
-    )
-
-    static let primaryText = Color(
-        uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.961, green: 0.937, blue: 0.902, alpha: 1)
-                : UIColor(red: 0.122, green: 0.098, blue: 0.082, alpha: 1)
-        }
-    )
-
-    static let secondaryText = Color(
-        uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(red: 0.745, green: 0.686, blue: 0.627, alpha: 1)
-                : UIColor(red: 0.427, green: 0.373, blue: 0.329, alpha: 1)
-        }
-    )
-
-    static let hairline = Color(
-        uiColor: UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(white: 1.0, alpha: 0.09)
-                : UIColor(red: 0.18, green: 0.13, blue: 0.09, alpha: 0.09)
-        }
-    )
-
-    static let kidsAccent = Color(red: 0.220, green: 0.588, blue: 0.459)
+    private static func uiColor(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1)
+    }
 }
 
 struct AppPressStyle: ButtonStyle {

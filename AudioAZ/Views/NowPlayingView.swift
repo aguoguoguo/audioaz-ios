@@ -55,7 +55,7 @@ struct NowPlayingView: View {
                     if let err = player.errorMessage {
                         Text(err)
                             .font(.caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AppTheme.error)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal)
                     }
@@ -132,11 +132,11 @@ struct NowPlayingView: View {
                                     .frame(width: 68, height: 68)
                                 if player.isBuffering {
                                     ProgressView()
-                                        .tint(.white)
+                                        .tint(AppTheme.onAccent)
                                 } else {
                                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                                         .font(.title.weight(.bold))
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(AppTheme.onAccent)
                                         .offset(x: player.isPlaying ? 0 : 2)
                                 }
                             }
@@ -367,7 +367,7 @@ struct NowPlayingView: View {
             } label: {
                 Text("All")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accent)
+                    .foregroundStyle(AppTheme.primaryText)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(AppTheme.accent.opacity(0.14), in: Capsule())
@@ -406,7 +406,7 @@ struct NowPlayingView: View {
                                         HStack {
                                             Text(jump.reason)
                                                 .font(.caption.weight(.semibold))
-                                                .foregroundStyle(AppTheme.accent)
+                                                .foregroundStyle(AppTheme.primaryText)
                                                 .padding(.horizontal, 8)
                                                 .padding(.vertical, 2)
                                                 .background(AppTheme.accent.opacity(0.14), in: Capsule())

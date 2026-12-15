@@ -29,7 +29,7 @@ struct AudioAZApp: App {
                 .environmentObject(libraryStore)
                 .environmentObject(downloadManager)
                 .environmentObject(playerManager)
-                .tint(settingsStore.kidsMode ? AppTheme.kidsAccent : AppTheme.accent)
+                .tint(AppTheme.accent)
                 .preferredColorScheme(settingsStore.appearanceMode.colorScheme)
         }
     }
