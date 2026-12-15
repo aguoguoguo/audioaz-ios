@@ -27,6 +27,7 @@ struct SettingsView: View {
                     Toggle(isOn: $settings.kidsMode) {
                         Label("Kids Mode", systemImage: "sparkles")
                     }
+                    .listRowBackground(AppTheme.surface)
                 } header: {
                     Text("Listening Mode")
                 } footer: {
@@ -46,6 +47,7 @@ struct SettingsView: View {
                             .tag(lang.code)
                         }
                     }
+                    .listRowBackground(AppTheme.surface)
                 }
 
                 Section("Appearance") {
@@ -55,30 +57,35 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .listRowBackground(AppTheme.surface)
                 }
 
                 Section {
                     Toggle(isOn: $settings.showSkipHistory) {
                         Label("Time Skip History & Undo", systemImage: "clock.arrow.circlepath")
                     }
+                    .listRowBackground(AppTheme.surface)
 
                     Picker("Default Speed", selection: $settings.defaultPlaybackRate) {
                         ForEach(speedChoices, id: \.self) { rate in
                             Text(String(format: "%.2gx", rate)).tag(rate)
                         }
                     }
+                    .listRowBackground(AppTheme.surface)
 
                     Picker("Skip Backward", selection: $settings.skipBackwardSeconds) {
                         ForEach(skipChoices, id: \.self) { sec in
                             Text("\(Int(sec)) seconds").tag(sec)
                         }
                     }
+                    .listRowBackground(AppTheme.surface)
 
                     Picker("Skip Forward", selection: $settings.skipForwardSeconds) {
                         ForEach(skipChoices, id: \.self) { sec in
                             Text("\(Int(sec)) seconds").tag(sec)
                         }
                     }
+                    .listRowBackground(AppTheme.surface)
                 } header: {
                     Text("Playback")
                 } footer: {
@@ -93,22 +100,28 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
+                    .listRowBackground(AppTheme.surface)
 
                     Button("Delete All Downloads", role: .destructive) {
                         showClearDownloadsConfirm = true
                     }
                     .disabled(downloads.downloadedBooks.isEmpty)
+                    .listRowBackground(AppTheme.surface)
 
                     Button("Clear Listening History", role: .destructive) {
                         showClearHistoryConfirm = true
                     }
                     .disabled(library.progressBySlug.isEmpty)
+                    .listRowBackground(AppTheme.surface)
                 }
 
                 Section("About") {
                     LabeledContent("App", value: "AudioAZ (Ad-Free)")
+                        .listRowBackground(AppTheme.surface)
                     LabeledContent("Catalog", value: "audioaz.com")
+                        .listRowBackground(AppTheme.surface)
                     LabeledContent("Ads & Tracking", value: "None")
+                        .listRowBackground(AppTheme.surface)
                 }
             }
             .scrollContentBackground(.hidden)

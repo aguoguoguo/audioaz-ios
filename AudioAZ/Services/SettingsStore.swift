@@ -17,34 +17,19 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 }
 
 enum ReaderTheme: String, CaseIterable, Identifiable {
+    case matchApp = "App"
     case paper = "Paper"
     case sepia = "Sepia"
     case night = "Night"
 
     var id: String { rawValue }
 
-    var colorScheme: ColorScheme {
-        self == .night ? .dark : .light
-    }
-
-    var backgroundColor: Color {
+    var colorScheme: ColorScheme? {
         switch self {
-        case .paper: return Color(red: 0.973, green: 0.961, blue: 0.933) // #F8F5EE
-        case .sepia: return Color(red: 0.949, green: 0.906, blue: 0.824) // #F2E7D2
-        case .night: return Color(red: 0.118, green: 0.090, blue: 0.071) // #1E1712
+        case .matchApp: return nil
+        case .paper, .sepia: return .light
+        case .night: return .dark
         }
-    }
-
-    var textColor: Color {
-        switch self {
-        case .paper: return Color(red: 0.141, green: 0.114, blue: 0.094)
-        case .sepia: return Color(red: 0.239, green: 0.173, blue: 0.118)
-        case .night: return Color(red: 0.925, green: 0.894, blue: 0.847)
-        }
-    }
-
-    var secondaryTextColor: Color {
-        textColor.opacity(0.65)
     }
 }
 
@@ -127,6 +112,6 @@ final class SettingsStore: ObservableObject {
         let savedSize = d.double(forKey: Keys.readerFontSize)
         self.readerFontSize = savedSize >= 12 ? savedSize : 18
         self.readerFontStyle = ReaderFontStyle(rawValue: d.string(forKey: Keys.readerFontStyle) ?? "") ?? .serif
-        self.readerTheme = ReaderTheme(rawValue: d.string(forKey: Keys.readerTheme) ?? "") ?? .paper
+        self.readerTheme = ReaderTheme(rawValue: d.string(forKey: Keys.readerTheme) ?? "") ?? .matchApp
     }
 }

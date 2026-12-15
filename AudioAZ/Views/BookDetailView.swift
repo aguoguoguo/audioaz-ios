@@ -43,6 +43,7 @@ struct BookDetailView: View {
                     Text(errorMessage ?? "Please check your connection.")
                 } actions: {
                     Button("Retry") { Task { await loadBook() } }
+                        .foregroundStyle(AppTheme.onAccent)
                         .buttonStyle(.borderedProminent)
                 }
                 .padding(.top, 60)
@@ -122,7 +123,7 @@ struct BookDetailView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(AppTheme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .foregroundStyle(.white)
+                .foregroundStyle(AppTheme.onAccent)
             }
             .buttonStyle(AppPressStyle())
 
@@ -301,7 +302,7 @@ struct BookDetailView: View {
                                         .frame(width: 34, height: 34)
                                     Image(systemName: isCurrent && player.isPlaying ? "waveform" : (isCompleted ? "checkmark" : "play.fill"))
                                         .font(.caption.weight(.bold))
-                                        .foregroundStyle(isCurrent ? .white : AppTheme.primaryText)
+                                        .foregroundStyle(isCurrent ? AppTheme.onAccent : AppTheme.primaryText)
                                 }
 
                                 VStack(alignment: .leading, spacing: 2) {

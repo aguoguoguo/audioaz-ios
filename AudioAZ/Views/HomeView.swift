@@ -78,6 +78,7 @@ struct HomeView: View {
                             Button("Try Again") {
                                 Task { await loadHome() }
                             }
+                            .foregroundStyle(AppTheme.onAccent)
                             .buttonStyle(.borderedProminent)
                         }
                         .padding(.top, 40)
@@ -98,10 +99,11 @@ struct HomeView: View {
                             systemImage: settings.kidsMode ? "sparkles" : "face.smiling"
                         )
                         .font(.subheadline.weight(.medium))
+                        .foregroundStyle(settings.kidsMode ? AppTheme.onKidsAccent : AppTheme.primaryText)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
-                            settings.kidsMode ? AppTheme.kidsAccent.opacity(0.18) : AppTheme.surfaceElevated,
+                            settings.kidsMode ? AppTheme.kidsAccent : AppTheme.surfaceElevated,
                             in: Capsule()
                         )
                     }
@@ -122,7 +124,9 @@ struct HomeView: View {
         HStack(spacing: 12) {
             Image(systemName: "sparkles")
                 .font(.title3)
-                .foregroundStyle(AppTheme.kidsAccent)
+                .foregroundStyle(AppTheme.onKidsAccent)
+                .padding(8)
+                .background(AppTheme.kidsAccent, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 Text("Kids Mode Active")
                     .font(.subheadline.weight(.semibold))

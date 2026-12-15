@@ -1,12 +1,36 @@
 import XCTest
+import SwiftUI
 @testable import AudioAZ
 
 final class AudioAZTests: XCTestCase {
 
     func testReaderThemeColorScheme() {
+        XCTAssertNil(ReaderTheme.matchApp.colorScheme)
         XCTAssertEqual(ReaderTheme.paper.colorScheme, .light)
         XCTAssertEqual(ReaderTheme.sepia.colorScheme, .light)
         XCTAssertEqual(ReaderTheme.night.colorScheme, .dark)
+    }
+
+    func testThemeTextContrast() {
+        for scheme in [ColorScheme.light, .dark] {
+            var environment = EnvironmentValues()
+            environment.colorScheme = scheme
+
+            for (foreground, background) in [
+                (AppTheme.primaryText, AppTheme.background),
+                (AppTheme.primaryText, AppTheme.surfaceElevated),
+                (AppTheme.secondaryText, AppTheme.surface),
+                (AppTheme.onAccent, AppTheme.accent),
+                (AppTheme.onKidsAccent, AppTheme.kidsAccent),
+                (AppTheme.error, AppTheme.background),
+            ] {
+                let luminances = [foreground, background].map {
+                    let color = $0.resolve(in: environment)
+                    return color.linearRed * 0.2126 + color.linearGreen * 0.7152 + color.linearBlue * 0.0722
+                }.sorted()
+                XCTAssertGreaterThanOrEqual((luminances[1] + 0.05) / (luminances[0] + 0.05), 4.5, "\(scheme)")
+            }
+        }
     }
 
     func testDecodeAudiobookDetailPayload() throws {

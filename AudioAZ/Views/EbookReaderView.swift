@@ -26,12 +26,18 @@ struct EbookReaderView: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
-                theme.backgroundColor.ignoresSafeArea()
+                AppTheme.background
+                    .overlay {
+                        if theme == .sepia {
+                            AppTheme.Reader.sepiaWash.opacity(0.12)
+                        }
+                    }
+                    .ignoresSafeArea()
 
                 if isLoading && blocks.isEmpty {
                     ProgressView("Loading read-along text…")
                         .tint(AppTheme.accent)
-                        .foregroundStyle(theme.textColor)
+                        .foregroundStyle(AppTheme.primaryText)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let errorMessage, blocks.isEmpty {
                     ContentUnavailableView {
@@ -40,6 +46,7 @@ struct EbookReaderView: View {
                         Text(errorMessage)
                     } actions: {
                         Button("Retry") { Task { await loadManifest() } }
+                            .foregroundStyle(AppTheme.onAccent)
                             .buttonStyle(.borderedProminent)
                     }
                 } else {
@@ -51,7 +58,7 @@ struct EbookReaderView: View {
                                 if let chapter = currentChapter {
                                     Text(chapter.title)
                                         .font(.system(size: readerFontSize + 6, weight: .bold, design: settings.readerFontStyle.design))
-                                        .foregroundStyle(theme.textColor)
+                                        .foregroundStyle(AppTheme.primaryText)
                                         .padding(.bottom, 6)
                                 }
 
@@ -110,7 +117,7 @@ struct EbookReaderView: View {
                 syncChapterToPlayingTrack()
             }
         }
-        .preferredColorScheme(theme.colorScheme)
+        .preferredColorScheme(theme.colorScheme ?? settings.appearanceMode.colorScheme)
     }
 
     private var currentChapter: EbookChapter? {
@@ -128,18 +135,18 @@ struct EbookReaderView: View {
                     weight: .bold,
                     design: settings.readerFontStyle.design
                 ))
-                .foregroundStyle(theme.textColor)
+                .foregroundStyle(AppTheme.primaryText)
                 .padding(.top, 8)
         case .paragraph:
             Text(block.text)
                 .font(.system(size: readerFontSize, design: settings.readerFontStyle.design))
-                .foregroundStyle(theme.textColor)
+                .foregroundStyle(AppTheme.primaryText)
                 .lineSpacing(readerFontSize * 0.38)
         case .quote:
             Text(block.text)
                 .font(.system(size: readerFontSize - 1, design: settings.readerFontStyle.design))
                 .italic()
-                .foregroundStyle(theme.secondaryTextColor)
+                .foregroundStyle(AppTheme.secondaryText)
                 .lineSpacing(readerFontSize * 0.32)
                 .padding(.leading, 14)
                 .overlay(alignment: .leading) {
@@ -147,7 +154,7 @@ struct EbookReaderView: View {
                 }
         case .divider:
             Divider()
-                .overlay(theme.secondaryTextColor.opacity(0.3))
+                .overlay(AppTheme.hairline)
                 .padding(.vertical, 8)
         }
     }
@@ -296,6 +303,7 @@ struct EbookReaderView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .listRowBackground(AppTheme.surface)
                 }
                 Section("Font") {
                     Picker("Font", selection: $settings.readerFontStyle) {
@@ -304,14 +312,18 @@ struct EbookReaderView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .listRowBackground(AppTheme.surface)
 
                     HStack {
                         Text("A").font(.caption)
                         Slider(value: $settings.readerFontSize, in: 14...28, step: 1)
                         Text("A").font(.title3)
                     }
+                    .listRowBackground(AppTheme.surface)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Reader Display")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

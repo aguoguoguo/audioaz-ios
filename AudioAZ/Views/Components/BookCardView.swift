@@ -65,9 +65,9 @@ struct BookCardView: View {
                     if book.hasEbook == true {
                         Image(systemName: "book.pages.fill")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AppTheme.onAccent)
                             .padding(5)
-                            .background(AppTheme.accent.opacity(0.92), in: Circle())
+                            .background(AppTheme.accent, in: Circle())
                     }
                 }
                 .padding(7)
