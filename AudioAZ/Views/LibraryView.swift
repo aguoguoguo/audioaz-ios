@@ -12,6 +12,8 @@ struct LibraryView: View {
     @State private var segment: LibrarySegment = .history
     @State private var showsFileImporter = false
     @State private var isImporting = false
+    @State private var importingFileName = ""
+    @State private var copyProgress: Double?
     @State private var errorMessage: String?
     @State private var showsError = false
 
@@ -41,6 +43,10 @@ struct LibraryView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
 
+                if isImporting {
+                    importProgressView
+                }
+
                 Group {
                     switch segment {
                     case .history:
@@ -63,11 +69,7 @@ struct LibraryView: View {
                     Button {
                         showsFileImporter = true
                     } label: {
-                        if isImporting {
-                            ProgressView().accessibilityLabel("Importing audiobooks")
-                        } else {
-                            Label("Import", systemImage: "plus")
-                        }
+                        Label("Import", systemImage: "plus")
                     }
                     .disabled(isImporting)
                 }
@@ -90,16 +92,57 @@ struct LibraryView: View {
         }
     }
 
+    private var importProgressView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let copyProgress, copyProgress < 1 {
+                ProgressView(value: copyProgress) {
+                    Text("Copying audiobook…")
+                }
+            } else {
+                ProgressView(copyProgress == nil ? "Preparing audiobook…" : "Finishing import…")
+            }
+            Text(importingFileName)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
     private func importFiles(_ urls: [URL]) async {
-        defer { isImporting = false }
+        defer {
+            isImporting = false
+            importingFileName = ""
+            copyProgress = nil
+        }
         var failures: [String] = []
         for url in urls {
+            importingFileName = url.lastPathComponent
+            copyProgress = nil
+            let (updates, continuation) = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let monitor = Task { @MainActor in
+                for await progress in updates {
+                    copyProgress = progress
+                }
+            }
             do {
-                try await imports.importFile(at: url)
+                try await imports.importFile(at: url) { progress in
+                    continuation.yield(progress)
+                }
                 segment = .imports
             } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                let message: String
+                if let error = error as? CocoaError, error.code == .fileWriteOutOfSpace {
+                    message = "Not enough storage to copy this audiobook. Free up space on your device and try again."
+                } else {
+                    message = error.localizedDescription
+                }
+                failures.append("\(url.lastPathComponent): \(message)")
             }
+            continuation.finish()
+            await monitor.value
         }
         if !failures.isEmpty {
             showError(failures.joined(separator: "\n"))

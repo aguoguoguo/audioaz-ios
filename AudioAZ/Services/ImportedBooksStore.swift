@@ -10,6 +10,7 @@ final class ImportedBooksStore: ObservableObject {
     private var indexURL: URL { rootDirectory.appendingPathComponent("index.json") }
     private var indexError: Error?
     private static let partialPrefix = ".partial-"
+    private nonisolated static let copyQueue = DispatchQueue(label: "AudioAZ.ImportCopy", qos: .userInitiated)
 
     init(rootDirectory: URL? = nil) {
         self.rootDirectory = rootDirectory ?? FileManager.default
@@ -41,11 +42,11 @@ final class ImportedBooksStore: ObservableObject {
     }
 
     @discardableResult
-    func importFile(at source: URL) async throws -> ImportedBook {
+    func importFile(at source: URL, onCopyProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ImportedBook {
         if let indexError { throw indexError }
         let id = UUID()
         let partial = rootDirectory.appendingPathComponent(Self.partialPrefix + id.uuidString, isDirectory: true)
-        let book = try await Self.copyAndReadMetadata(source: source, to: partial, id: id)
+        let book = try await Self.copyAndReadMetadata(source: source, to: partial, id: id, onCopyProgress: onCopyProgress)
         let updated = [book] + books
         do {
             try writeIndex(updated)
@@ -119,14 +120,16 @@ final class ImportedBooksStore: ObservableObject {
         try JSONEncoder().encode(updated).write(to: indexURL, options: .atomic)
     }
 
-    private nonisolated static func copyAndReadMetadata(source: URL, to directory: URL, id: UUID) async throws -> ImportedBook {
+    private nonisolated static func copyAndReadMetadata(
+        source: URL, to directory: URL, id: UUID, onCopyProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> ImportedBook {
         guard source.pathExtension.lowercased() == "m4b" else { throw ImportError.unsupportedType }
 
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let audioURL = directory.appendingPathComponent("audio.m4b")
         do {
-            try copyFile(from: source, to: audioURL)
+            try await copyFile(from: source, to: audioURL, onCopyProgress: onCopyProgress)
             let asset = AVURLAsset(url: audioURL)
             guard (try? await asset.load(.isPlayable)) == true,
                   let audioTracks = try? await asset.loadTracks(withMediaType: .audio),
@@ -158,7 +161,21 @@ final class ImportedBooksStore: ObservableObject {
         }
     }
 
-    private nonisolated static func copyFile(from source: URL, to destination: URL) throws {
+    private nonisolated static func copyFile(
+        from source: URL, to destination: URL, onCopyProgress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            copyQueue.async {
+                continuation.resume(with: Result {
+                    try coordinatedCopy(from: source, to: destination, onCopyProgress: onCopyProgress)
+                })
+            }
+        }
+    }
+
+    private nonisolated static func coordinatedCopy(
+        from source: URL, to destination: URL, onCopyProgress: @Sendable (Double) -> Void
+    ) throws {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
 
@@ -166,13 +183,47 @@ final class ImportedBooksStore: ObservableObject {
         var copyError: Error?
         NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { readableURL in
             do {
-                try FileManager.default.copyItem(at: readableURL, to: destination)
+                try streamCopy(from: readableURL, to: destination, onCopyProgress: onCopyProgress)
             } catch {
                 copyError = error
             }
         }
         if let coordinationError { throw coordinationError }
         if let copyError { throw copyError }
+        onCopyProgress(1)
+    }
+
+    private nonisolated static func streamCopy(
+        from source: URL, to destination: URL, onCopyProgress: @Sendable (Double) -> Void
+    ) throws {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+
+        let fileSize = try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        var copied = 0
+        var lastPercent = 0
+        if let fileSize, fileSize > 0 { onCopyProgress(0) }
+        while true {
+            let bytesCopied = try autoreleasepool {
+                guard let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty else { return 0 }
+                try output.write(contentsOf: chunk)
+                return chunk.count
+            }
+            guard bytesCopied > 0 else { break }
+            copied += bytesCopied
+            if let fileSize, fileSize > 0 {
+                let percent = Int(min(Double(copied) / Double(fileSize), 0.99) * 100)
+                if percent > lastPercent {
+                    lastPercent = percent
+                    onCopyProgress(Double(percent) / 100)
+                }
+            }
+        }
     }
 
     private nonisolated static func text(for identifier: AVMetadataIdentifier, in metadata: [AVMetadataItem]) async -> String? {

@@ -40,6 +40,46 @@ final class ImportedBooksStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testMultiChunkImportReportsProgressAndPreservesAudio() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = try makeAudiobook(in: root)
+        let paddingSize: UInt32 = 8 * 1024 * 1024
+        do {
+            let file = try FileHandle(forWritingTo: source)
+            defer { try? file.close() }
+            let initialSize = try file.seekToEnd()
+            var atomSize = paddingSize.bigEndian
+            try file.write(contentsOf: withUnsafeBytes(of: &atomSize) { Data($0) })
+            try file.write(contentsOf: Data("free".utf8))
+            try file.truncate(atOffset: initialSize + UInt64(paddingSize))
+        }
+
+        let imports = ImportedBooksStore(rootDirectory: root.appendingPathComponent("Imports"))
+        let (updates, continuation) = AsyncStream<(Double, Bool)>.makeStream()
+        defer { continuation.finish() }
+        let imported = try await imports.importFile(at: source) { progress in
+            continuation.yield((progress, Thread.isMainThread))
+        }
+        continuation.finish()
+        var progress: [Double] = []
+        for await (fraction, onMainThread) in updates {
+            XCTAssertFalse(onMainThread)
+            progress.append(fraction)
+        }
+
+        XCTAssertEqual(progress.first, 0)
+        XCTAssertTrue(progress.contains { $0 > 0 && $0 < 1 })
+        XCTAssertEqual(progress.last, 1)
+        XCTAssertEqual(progress, progress.sorted())
+        let local = try XCTUnwrap(imports.localAudioURL(slug: imported.slug, trackId: ImportedBook.trackID))
+        XCTAssertEqual(try Data(contentsOf: local), try Data(contentsOf: source))
+        XCTAssertEqual(imported.duration, 1, accuracy: 0.1)
+    }
+
+    @MainActor
     func testInvalidM4BDoesNotCreateLibraryEntry() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
