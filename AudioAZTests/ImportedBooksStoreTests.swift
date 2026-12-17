@@ -40,6 +40,44 @@ final class ImportedBooksStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testImportAdoptsTemporaryPickerCopy() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let original = try makeAudiobook(in: root)
+        let pickerDirectory = root.appendingPathComponent("Picker")
+        try FileManager.default.createDirectory(at: pickerDirectory, withIntermediateDirectories: true)
+        let pickerCopy = pickerDirectory.appendingPathComponent(original.lastPathComponent)
+        try FileManager.default.copyItem(at: original, to: pickerCopy)
+
+        let imports = ImportedBooksStore(rootDirectory: root.appendingPathComponent("Imports"))
+        let book = try await imports.importFile(at: pickerCopy, isPickerCopy: true)
+        let local = try XCTUnwrap(imports.localAudioURL(slug: book.slug, trackId: ImportedBook.trackID))
+        XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: local))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pickerCopy.path))
+        XCTAssertEqual(book.title, "Untitled Audio")
+    }
+
+    @MainActor
+    func testRejectedPickerCopyIsRemoved() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let pickerCopy = root.appendingPathComponent("Wrong Extension.m4a")
+        try Data([0]).write(to: pickerCopy)
+        let imports = ImportedBooksStore(rootDirectory: root.appendingPathComponent("Imports"))
+        do {
+            try await imports.importFile(at: pickerCopy, isPickerCopy: true)
+            XCTFail("Expected the non-M4B selection to be rejected")
+        } catch {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: pickerCopy.path))
+            XCTAssertTrue(imports.books.isEmpty)
+        }
+    }
+
+    @MainActor
     func testMultiChunkImportReportsProgressAndPreservesAudio() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
