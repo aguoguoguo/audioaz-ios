@@ -13,7 +13,7 @@ final class AudioPlayerManager: ObservableObject {
     @Published private(set) var duration: Double = 0
     @Published var playbackRate: Double = 1.0 {
         didSet {
-            if wantsToPlay {
+            if isPlaybackRequested {
                 player.rate = Float(playbackRate)
             }
             updateNowPlayingInfo()
@@ -66,14 +66,14 @@ final class AudioPlayerManager: ObservableObject {
     private var didReachEnd = false
     private var cachedArtwork: (url: String, image: MPMediaItemArtwork)?
 
-    private var wantsToPlay: Bool {
-        guard let item = player.currentItem, item.status != .failed else { return false }
-        return player.timeControlStatus != .paused
-    }
-
     private var isFinishedImport: Bool {
         guard let book = currentBook, ImportedBook.isImported(slug: book.slug) else { return false }
         return didReachEnd || (duration > 0 && currentTime >= duration)
+    }
+
+    var isPlaybackRequested: Bool {
+        guard let item = player.currentItem, item.status != .failed else { return false }
+        return player.timeControlStatus != .paused
     }
 
     init(
@@ -140,7 +140,7 @@ final class AudioPlayerManager: ObservableObject {
 
     func togglePlayPause() {
         guard currentBook != nil else { return }
-        if wantsToPlay {
+        if isPlaybackRequested {
             pause()
         } else {
             resume()

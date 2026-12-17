@@ -259,6 +259,7 @@ final class ImportedBooksStoreTests: XCTestCase {
             observation.cancel()
             XCTAssertNotNil(player.errorMessage)
             XCTAssertFalse(player.isPlaying)
+            XCTAssertFalse(player.isPlaybackRequested)
             XCTAssertFalse(player.isBuffering)
         }
     }

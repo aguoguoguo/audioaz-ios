@@ -106,7 +106,7 @@ struct BookDetailView: View {
 
     private func primaryActionsSection(_ book: AudiobookDetail) -> some View {
         let progress = library.progress(for: book.slug)
-        let isCurrentlyPlayingThis = player.currentBook?.slug == book.slug && player.isPlaying
+        let isPlaybackRequested = player.currentBook?.slug == book.slug && player.isPlaybackRequested
         let isDownloadingBook = downloads.activeBookDownloads.contains(book.slug)
         let isFullyDownloaded = downloads.isBookFullyDownloaded(book)
 
@@ -119,8 +119,8 @@ struct BookDetailView: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: isCurrentlyPlayingThis ? "pause.fill" : "play.fill")
-                    Text(playButtonLabel(isCurrentlyPlayingThis: isCurrentlyPlayingThis, progress: progress))
+                    Image(systemName: isPlaybackRequested ? "pause.fill" : "play.fill")
+                    Text(playButtonLabel(isPlaybackRequested: isPlaybackRequested, progress: progress))
                         .fontWeight(.semibold)
                 }
                 .frame(maxWidth: .infinity)
@@ -197,8 +197,8 @@ struct BookDetailView: View {
         .padding(.horizontal)
     }
 
-    private func playButtonLabel(isCurrentlyPlayingThis: Bool, progress: ListeningProgress?) -> String {
-        if isCurrentlyPlayingThis { return "Pause" }
+    private func playButtonLabel(isPlaybackRequested: Bool, progress: ListeningProgress?) -> String {
+        if isPlaybackRequested { return "Pause" }
         if let progress, progress.currentTime > 5 || progress.trackIndex > 0 {
             return "Resume · \(progress.trackTitle)"
         }

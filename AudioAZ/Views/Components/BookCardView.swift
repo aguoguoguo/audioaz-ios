@@ -229,14 +229,14 @@ struct MiniPlayerBar: View {
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         } else {
-                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            Image(systemName: player.isPlaybackRequested ? "pause.fill" : "play.fill")
                                 .font(.title2)
                                 .foregroundStyle(AppTheme.accent)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
                     }
-                    .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                    .accessibilityLabel(player.isPlaybackRequested ? "Pause" : "Play")
                 }
                 .buttonStyle(AppPressStyle())
                 .padding(.horizontal, 14)
