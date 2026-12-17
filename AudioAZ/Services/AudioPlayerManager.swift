@@ -59,6 +59,7 @@ final class AudioPlayerManager: ObservableObject {
     private var interruptionObserver: NSObjectProtocol?
     private var routeChangeObserver: NSObjectProtocol?
     private var statusObservation: NSKeyValueObservation?
+    private var timeControlObservation: NSKeyValueObservation?
     private var sleepTimer: Timer?
     private var sleepEndDate: Date?
     private var lastPersistTime: Date = .distantPast
@@ -143,7 +144,7 @@ final class AudioPlayerManager: ObservableObject {
 
     func pause() {
         player.pause()
-        isPlaying = false
+        updatePlaybackState()
         persistCurrentProgress(force: true)
         updateNowPlayingInfo()
     }
@@ -154,10 +155,12 @@ final class AudioPlayerManager: ObservableObject {
             loadAndPlayCurrentTrack(seekTo: 0)
             return
         }
+        guard let item = player.currentItem, item.status != .failed else {
+            loadAndPlayCurrentTrack(seekTo: currentTime)
+            return
+        }
         activateAudioSession()
         player.playImmediately(atRate: Float(playbackRate))
-        isPlaying = true
-        updateNowPlayingInfo()
     }
 
     func resumeAfterInterruption() {
@@ -381,30 +384,29 @@ final class AudioPlayerManager: ObservableObject {
         }
 
         errorMessage = nil
+        isPlaying = false
         isBuffering = true
         currentTime = startTime
         duration = track.duration ?? 0
 
         let item = AVPlayerItem(url: playableURL)
         statusObservation?.invalidate()
-        statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self, self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
-                    self.isBuffering = false
                     let itemDuration = item.duration.seconds
                     if itemDuration.isFinite && itemDuration > 0 {
                         self.duration = itemDuration
                     }
-                    self.updateNowPlayingInfo()
                 case .failed:
-                    self.isBuffering = false
-                    self.isPlaying = false
                     self.errorMessage = item.error?.localizedDescription ?? "Failed to load audio."
                 default:
                     break
                 }
+                self.updatePlaybackState()
+                self.updateNowPlayingInfo()
             }
         }
 
@@ -415,18 +417,15 @@ final class AudioPlayerManager: ObservableObject {
             let target = CMTime(seconds: startTime, preferredTimescale: 600)
             player.seek(to: target) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, self.player.currentItem === item else { return }
+                    guard let self, self.player.currentItem === item, item.status != .failed else { return }
                     self.player.playImmediately(atRate: Float(self.playbackRate))
-                    self.isPlaying = true
-                    self.updateNowPlayingInfo()
                 }
             }
         } else {
             player.playImmediately(atRate: Float(playbackRate))
-            isPlaying = true
-            updateNowPlayingInfo()
         }
 
+        updateNowPlayingInfo()
         loadArtworkIfNeeded(for: book)
         persistCurrentProgress(force: true)
     }
@@ -447,6 +446,14 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func observePlayer() {
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.updatePlaybackState()
+                self.updateNowPlayingInfo()
+            }
+        }
+
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor in
@@ -457,15 +464,6 @@ final class AudioPlayerManager: ObservableObject {
                 }
                 if let itemDur = self.player.currentItem?.duration.seconds, itemDur.isFinite && itemDur > 0 {
                     self.duration = itemDur
-                }
-                let ratePlaying = self.player.rate > 0
-                if self.isPlaying != ratePlaying {
-                    self.isPlaying = ratePlaying
-                }
-                if self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate {
-                    self.isBuffering = true
-                } else if self.player.timeControlStatus == .playing {
-                    self.isBuffering = false
                 }
                 self.persistCurrentProgress(force: false)
                 self.updateNowPlayingInfo()
@@ -484,6 +482,14 @@ final class AudioPlayerManager: ObservableObject {
                 self.handleTrackEnded()
             }
         }
+    }
+
+    private func updatePlaybackState() {
+        let itemStatus = player.currentItem?.status
+        let timeControlStatus = player.timeControlStatus
+        isPlaying = itemStatus == .readyToPlay && timeControlStatus == .playing
+        isBuffering = itemStatus == .unknown
+            || (itemStatus == .readyToPlay && timeControlStatus == .waitingToPlayAtSpecifiedRate)
     }
 
     private func observeAudioSessionNotifications() {
