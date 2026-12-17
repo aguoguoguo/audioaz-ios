@@ -58,6 +58,26 @@ final class ImportedBooksStoreTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testReloadRemovesUnindexedImportCopies() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let book = ImportedBook(id: UUID(), title: "Indexed Audio", author: nil, duration: 30)
+        let indexed = root.appendingPathComponent(book.id.uuidString, isDirectory: true)
+        let interrupted = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        for directory in [indexed, interrupted] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data([0]).write(to: directory.appendingPathComponent("audio.m4b"))
+        }
+        try JSONEncoder().encode([book]).write(to: root.appendingPathComponent("index.json"))
+
+        let reloaded = ImportedBooksStore(rootDirectory: root)
+        XCTAssertEqual(reloaded.books, [book])
+        XCTAssertNotNil(reloaded.localAudioURL(slug: book.slug, trackId: ImportedBook.trackID))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: interrupted.path))
+    }
+
     private func makeAudiobook(in directory: URL) throws -> URL {
         let m4a = directory.appendingPathComponent("Untitled Audio.m4a")
         let m4b = directory.appendingPathComponent("Untitled Audio.M4B")

@@ -13,9 +13,15 @@ final class ImportedBooksStore: ObservableObject {
         self.rootDirectory = rootDirectory ?? FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AudioAZ/Imports", isDirectory: true)
-        if let data = try? Data(contentsOf: indexURL) {
-            books = (try? JSONDecoder().decode([ImportedBook].self, from: data)) ?? []
+        do {
+            let data = try Data(contentsOf: indexURL)
+            books = try JSONDecoder().decode([ImportedBook].self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            // A first import may have been interrupted before the index was created.
+        } catch {
+            return
         }
+        discardUnindexedImports()
     }
 
     func detail(for slug: String) -> AudiobookDetail? {
@@ -68,6 +74,21 @@ final class ImportedBooksStore: ObservableObject {
 
     private func directory(for book: ImportedBook) -> URL {
         rootDirectory.appendingPathComponent(book.id.uuidString, isDirectory: true)
+    }
+
+    private func discardUnindexedImports() {
+        let fileManager = FileManager.default
+        let indexedIDs = Set(books.map(\.id))
+        let entries = try? fileManager.contentsOfDirectory(
+            at: rootDirectory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+        )
+        for entry in entries ?? [] {
+            if let id = UUID(uuidString: entry.lastPathComponent),
+               !indexedIDs.contains(id),
+               (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                try? fileManager.removeItem(at: entry)
+            }
+        }
     }
 
     private func save(_ updated: [ImportedBook]) throws {
