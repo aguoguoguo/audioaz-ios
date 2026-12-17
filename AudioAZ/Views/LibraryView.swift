@@ -11,6 +11,7 @@ struct LibraryView: View {
 
     @State private var segment: LibrarySegment = .history
     @State private var showsFileImporter = false
+    @State private var selectedImportURLs: [URL]?
     @State private var isImporting = false
     @State private var importingFileName = ""
     @State private var copyProgress: Double?
@@ -85,28 +86,32 @@ struct LibraryView: View {
             .onChange(of: showsFileImporter) { _, presented in
                 ImportLog.shared.record("Picker presentation requested=\(presented)")
             }
-            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
-                ImportLog.shared.record("File picker completion entered")
-                switch result {
-                case .success(let urls):
-                    ImportLog.shared.record("File picker returned count=\(urls.count)")
-                    guard !urls.isEmpty else {
-                        showError("Selecting audiobook: Files returned no selection.")
-                        return
-                    }
-                    isImporting = true
-                    Task { await importFiles(urls) }
-                case .failure(let error):
-                    ImportLog.shared.record("File picker failed: \(ImportLog.describe(error))")
-                    showError("Selecting audiobook: \(error.localizedDescription)")
-                }
-            }
             .alert("Audiobook Imports", isPresented: $showsError) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
             }
         }
+        .sheet(isPresented: $showsFileImporter, onDismiss: finishPickingFiles) {
+            ImportFilePicker(contentTypes: Self.importTypes) { urls in
+                selectedImportURLs = urls
+                showsFileImporter = false
+            }
+            .onAppear { ImportLog.shared.record("File picker sheet appeared") }
+        }
+    }
+
+    private func finishPickingFiles() {
+        let urls = selectedImportURLs
+        selectedImportURLs = nil
+        ImportLog.shared.record("File picker sheet dismissed; selectedCount=\(urls.map { String($0.count) } ?? "none")")
+        guard let urls else { return }
+        guard !urls.isEmpty else {
+            showError("Selecting audiobook: Files returned no selection.")
+            return
+        }
+        isImporting = true
+        Task { await importFiles(urls) }
     }
 
     private var importProgressView: some View {
