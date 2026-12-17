@@ -65,6 +65,11 @@ final class AudioPlayerManager: ObservableObject {
     private var didReachEnd = false
     private var cachedArtwork: (url: String, image: MPMediaItemArtwork)?
 
+    private var isFinishedImport: Bool {
+        guard let book = currentBook, ImportedBook.isImported(slug: book.slug) else { return false }
+        return didReachEnd || (duration > 0 && currentTime >= duration)
+    }
+
     init(
         libraryStore: LibraryStore,
         downloadManager: DownloadManager,
@@ -114,7 +119,9 @@ final class AudioPlayerManager: ObservableObject {
             resolvedStartTime = startTime ?? 0
         } else if let saved = libraryStore.progress(for: book.slug) {
             resolvedIndex = min(max(saved.trackIndex, 0), tracks.count - 1)
-            resolvedStartTime = startTime ?? saved.currentTime
+            let restart = ImportedBook.isImported(slug: book.slug)
+                && saved.duration > 0 && saved.currentTime >= saved.duration
+            resolvedStartTime = startTime ?? (restart ? 0 : saved.currentTime)
         } else {
             resolvedIndex = 0
             resolvedStartTime = startTime ?? 0
@@ -123,22 +130,6 @@ final class AudioPlayerManager: ObservableObject {
         currentBook = book
         currentTrackIndex = resolvedIndex
         loadAndPlayCurrentTrack(seekTo: resolvedStartTime)
-    }
-
-    func playFromBookDetail(_ book: AudiobookDetail) {
-        let isImported = ImportedBook.isImported(slug: book.slug)
-        if currentBook?.slug == book.slug {
-            if isImported, !isPlaying, didReachEnd || (duration > 0 && currentTime >= duration) {
-                loadAndPlayCurrentTrack(seekTo: 0)
-            } else {
-                togglePlayPause()
-            }
-        } else if isImported, let saved = libraryStore.progress(for: book.slug),
-                  saved.duration > 0, saved.currentTime >= saved.duration {
-            play(book: book, startTime: 0)
-        } else {
-            play(book: book)
-        }
     }
 
     func togglePlayPause() {
@@ -159,10 +150,19 @@ final class AudioPlayerManager: ObservableObject {
 
     func resume() {
         guard currentBook != nil else { return }
+        if isFinishedImport {
+            loadAndPlayCurrentTrack(seekTo: 0)
+            return
+        }
         activateAudioSession()
         player.playImmediately(atRate: Float(playbackRate))
         isPlaying = true
         updateNowPlayingInfo()
+    }
+
+    func resumeAfterInterruption() {
+        guard !isFinishedImport else { return }
+        resume()
     }
 
     func stopIfPlaying(slug: String) {
@@ -504,7 +504,7 @@ final class AudioPlayerManager: ObservableObject {
                     if let optsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt {
                         let opts = AVAudioSession.InterruptionOptions(rawValue: optsValue)
                         if opts.contains(.shouldResume) {
-                            self.resume()
+                            self.resumeAfterInterruption()
                         }
                     }
                 @unknown default:
