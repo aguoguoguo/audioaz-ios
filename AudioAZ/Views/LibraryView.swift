@@ -11,7 +11,10 @@ struct LibraryView: View {
 
     @State private var segment: LibrarySegment = .history
     @State private var showsFileImporter = false
+    @State private var selectedImportURLs: [URL]?
     @State private var isImporting = false
+    @State private var importingFileName = ""
+    @State private var copyProgress: Double?
     @State private var errorMessage: String?
     @State private var showsError = false
 
@@ -41,6 +44,10 @@ struct LibraryView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
 
+                if isImporting {
+                    importProgressView
+                }
+
                 Group {
                     switch segment {
                     case .history:
@@ -61,26 +68,23 @@ struct LibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        ImportLog.shared.record("Library Import tapped")
                         showsFileImporter = true
                     } label: {
-                        if isImporting {
-                            ProgressView().accessibilityLabel("Importing audiobooks")
-                        } else {
-                            Label("Import", systemImage: "plus")
-                        }
+                        Label("Import", systemImage: "plus")
                     }
                     .disabled(isImporting)
                 }
-            }
-            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
-                switch result {
-                case .success(let urls):
-                    guard !urls.isEmpty else { return }
-                    isImporting = true
-                    Task { await importFiles(urls) }
-                case .failure(let error):
-                    showError(error.localizedDescription)
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        ImportLogView()
+                    } label: {
+                        Label("Import Log", systemImage: "list.bullet.rectangle")
+                    }
                 }
+            }
+            .onChange(of: showsFileImporter) { _, presented in
+                ImportLog.shared.record("Picker presentation requested=\(presented)")
             }
             .alert("Audiobook Imports", isPresented: $showsError) {
                 Button("OK", role: .cancel) {}
@@ -88,18 +92,80 @@ struct LibraryView: View {
                 Text(errorMessage ?? "")
             }
         }
+        .sheet(isPresented: $showsFileImporter, onDismiss: finishPickingFiles) {
+            ImportFilePicker(contentTypes: Self.importTypes) { urls in
+                selectedImportURLs = urls
+                showsFileImporter = false
+            }
+            .onAppear { ImportLog.shared.record("File picker sheet appeared") }
+        }
+    }
+
+    private func finishPickingFiles() {
+        let urls = selectedImportURLs
+        selectedImportURLs = nil
+        ImportLog.shared.record("File picker sheet dismissed; selectedCount=\(urls.map { String($0.count) } ?? "none")")
+        guard let urls else { return }
+        guard !urls.isEmpty else {
+            showError("Selecting audiobook: Files returned no selection.")
+            return
+        }
+        isImporting = true
+        Task { await importFiles(urls) }
+    }
+
+    private var importProgressView: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let copyProgress, copyProgress < 1 {
+                ProgressView(value: copyProgress) {
+                    Text("Copying audiobook…")
+                }
+            } else {
+                ProgressView(copyProgress == nil ? "Preparing audiobook…" : "Finishing import…")
+            }
+            Text(importingFileName)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
     }
 
     private func importFiles(_ urls: [URL]) async {
-        defer { isImporting = false }
+        defer {
+            isImporting = false
+            importingFileName = ""
+            copyProgress = nil
+        }
         var failures: [String] = []
         for url in urls {
+            importingFileName = url.lastPathComponent
+            copyProgress = nil
+            let (updates, continuation) = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let monitor = Task { @MainActor in
+                for await progress in updates {
+                    copyProgress = progress
+                }
+            }
             do {
-                try await imports.importFile(at: url)
+                try await imports.importFile(at: url) { progress in
+                    continuation.yield(progress)
+                }
                 segment = .imports
             } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                let message: String
+                let failure = error as? ImportFailure
+                if let cocoa = (failure?.underlying ?? error) as? CocoaError, cocoa.code == .fileWriteOutOfSpace {
+                    message = "\(failure?.step ?? "Importing audiobook"): Not enough storage. Free up space on your device and try again."
+                } else {
+                    message = error.localizedDescription
+                }
+                failures.append("\(url.lastPathComponent): \(message)")
             }
+            continuation.finish()
+            await monitor.value
         }
         if !failures.isEmpty {
             showError(failures.joined(separator: "\n"))
