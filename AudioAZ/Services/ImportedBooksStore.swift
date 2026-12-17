@@ -8,6 +8,8 @@ final class ImportedBooksStore: ObservableObject {
 
     private let rootDirectory: URL
     private var indexURL: URL { rootDirectory.appendingPathComponent("index.json") }
+    private var indexError: Error?
+    private static let partialPrefix = ".partial-"
 
     init(rootDirectory: URL? = nil) {
         self.rootDirectory = rootDirectory ?? FileManager.default
@@ -19,9 +21,10 @@ final class ImportedBooksStore: ObservableObject {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             // A first import may have been interrupted before the index was created.
         } catch {
+            indexError = ImportError.unreadableIndex
             return
         }
-        discardUnindexedImports()
+        recoverPartialImports()
     }
 
     func detail(for slug: String) -> AudiobookDetail? {
@@ -39,15 +42,29 @@ final class ImportedBooksStore: ObservableObject {
 
     @discardableResult
     func importFile(at source: URL) async throws -> ImportedBook {
+        if let indexError { throw indexError }
         let id = UUID()
-        let directory = rootDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
-        let book = try await Self.copyAndReadMetadata(source: source, to: directory, id: id)
+        let partial = rootDirectory.appendingPathComponent(Self.partialPrefix + id.uuidString, isDirectory: true)
+        let book = try await Self.copyAndReadMetadata(source: source, to: partial, id: id)
+        let updated = [book] + books
         do {
-            try save([book] + books)
+            try writeIndex(updated)
         } catch {
-            try? FileManager.default.removeItem(at: directory)
+            try? FileManager.default.removeItem(at: partial)
             throw error
         }
+        do {
+            try FileManager.default.moveItem(at: partial, to: directory(for: book))
+        } catch {
+            do {
+                try writeIndex(books)
+                try? FileManager.default.removeItem(at: partial)
+            } catch {
+                indexError = error
+            }
+            throw error
+        }
+        books = updated
         return book
     }
 
@@ -60,7 +77,9 @@ final class ImportedBooksStore: ObservableObject {
             try fileManager.moveItem(at: directory, to: deletedDirectory)
         }
         do {
-            try save(books.filter { $0.id != book.id })
+            let updated = books.filter { $0.id != book.id }
+            try writeIndex(updated)
+            books = updated
         } catch {
             if hasFiles {
                 try? fileManager.moveItem(at: deletedDirectory, to: directory)
@@ -76,24 +95,28 @@ final class ImportedBooksStore: ObservableObject {
         rootDirectory.appendingPathComponent(book.id.uuidString, isDirectory: true)
     }
 
-    private func discardUnindexedImports() {
+    private func recoverPartialImports() {
         let fileManager = FileManager.default
         let indexedIDs = Set(books.map(\.id))
         let entries = try? fileManager.contentsOfDirectory(
-            at: rootDirectory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+            at: rootDirectory, includingPropertiesForKeys: nil
         )
+        let prefix = Self.partialPrefix
         for entry in entries ?? [] {
-            if let id = UUID(uuidString: entry.lastPathComponent),
-               !indexedIDs.contains(id),
-               (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            let name = entry.lastPathComponent
+            guard name.hasPrefix(prefix), let id = UUID(uuidString: String(name.dropFirst(prefix.count))) else { continue }
+            let destination = rootDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+            if indexedIDs.contains(id), !fileManager.fileExists(atPath: destination.path) {
+                try? fileManager.moveItem(at: entry, to: destination)
+            } else {
                 try? fileManager.removeItem(at: entry)
             }
         }
     }
 
-    private func save(_ updated: [ImportedBook]) throws {
+    private func writeIndex(_ updated: [ImportedBook]) throws {
+        if let indexError { throw indexError }
         try JSONEncoder().encode(updated).write(to: indexURL, options: .atomic)
-        books = updated
     }
 
     private nonisolated static func copyAndReadMetadata(source: URL, to directory: URL, id: UUID) async throws -> ImportedBook {
@@ -165,11 +188,13 @@ final class ImportedBooksStore: ObservableObject {
     private enum ImportError: LocalizedError {
         case unsupportedType
         case unplayableAudio
+        case unreadableIndex
 
         var errorDescription: String? {
             switch self {
             case .unsupportedType: return "Only M4B audiobook files can be imported."
             case .unplayableAudio: return "This file does not contain playable audiobook audio."
+            case .unreadableIndex: return "The imported audiobooks index couldn't be read. No files were imported."
             }
         }
     }

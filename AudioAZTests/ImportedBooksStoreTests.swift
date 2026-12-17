@@ -59,14 +59,16 @@ final class ImportedBooksStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testReloadRemovesUnindexedImportCopies() throws {
+    func testReloadRecoversIndexedPartialAndOnlyRemovesUnindexedPartials() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
 
         let book = ImportedBook(id: UUID(), title: "Indexed Audio", author: nil, duration: 30)
         let indexed = root.appendingPathComponent(book.id.uuidString, isDirectory: true)
-        let interrupted = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        for directory in [indexed, interrupted] {
+        let pending = root.appendingPathComponent(".partial-" + book.id.uuidString, isDirectory: true)
+        let interrupted = root.appendingPathComponent(".partial-" + UUID().uuidString, isDirectory: true)
+        let unindexed = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        for directory in [pending, interrupted, unindexed] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try Data([0]).write(to: directory.appendingPathComponent("audio.m4b"))
         }
@@ -75,7 +77,36 @@ final class ImportedBooksStoreTests: XCTestCase {
         let reloaded = ImportedBooksStore(rootDirectory: root)
         XCTAssertEqual(reloaded.books, [book])
         XCTAssertNotNil(reloaded.localAudioURL(slug: book.slug, trackId: ImportedBook.trackID))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: indexed.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unindexed.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pending.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: interrupted.path))
+    }
+
+    @MainActor
+    func testInvalidIndexIsNotReplacedByImport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let imports = root.appendingPathComponent("Imports", isDirectory: true)
+        let existing = imports.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: existing, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let index = imports.appendingPathComponent("index.json")
+        let invalidData = Data("not a valid index".utf8)
+        try invalidData.write(to: index)
+        let source = try makeAudiobook(in: root)
+        let store = ImportedBooksStore(rootDirectory: imports)
+        do {
+            try await store.importFile(at: source)
+            XCTFail("Expected import to fail rather than overwrite the unreadable index")
+        } catch {
+            XCTAssertEqual(try Data(contentsOf: index), invalidData)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: existing.path))
+            XCTAssertEqual(
+                Set(try FileManager.default.contentsOfDirectory(atPath: imports.path)),
+                [index.lastPathComponent, existing.lastPathComponent]
+            )
+        }
     }
 
     @MainActor
