@@ -67,21 +67,38 @@ struct LibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        ImportLog.shared.record("Library Import tapped")
                         showsFileImporter = true
                     } label: {
                         Label("Import", systemImage: "plus")
                     }
                     .disabled(isImporting)
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        ImportLogView()
+                    } label: {
+                        Label("Import Log", systemImage: "list.bullet.rectangle")
+                    }
+                }
+            }
+            .onChange(of: showsFileImporter) { _, presented in
+                ImportLog.shared.record("Picker presentation requested=\(presented)")
             }
             .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
+                ImportLog.shared.record("File picker completion entered")
                 switch result {
                 case .success(let urls):
-                    guard !urls.isEmpty else { return }
+                    ImportLog.shared.record("File picker returned count=\(urls.count)")
+                    guard !urls.isEmpty else {
+                        showError("Selecting audiobook: Files returned no selection.")
+                        return
+                    }
                     isImporting = true
                     Task { await importFiles(urls) }
                 case .failure(let error):
-                    showError(error.localizedDescription)
+                    ImportLog.shared.record("File picker failed: \(ImportLog.describe(error))")
+                    showError("Selecting audiobook: \(error.localizedDescription)")
                 }
             }
             .alert("Audiobook Imports", isPresented: $showsError) {
@@ -134,8 +151,9 @@ struct LibraryView: View {
                 segment = .imports
             } catch {
                 let message: String
-                if let error = error as? CocoaError, error.code == .fileWriteOutOfSpace {
-                    message = "Not enough storage to copy this audiobook. Free up space on your device and try again."
+                let failure = error as? ImportFailure
+                if let cocoa = (failure?.underlying ?? error) as? CocoaError, cocoa.code == .fileWriteOutOfSpace {
+                    message = "\(failure?.step ?? "Importing audiobook"): Not enough storage. Free up space on your device and try again."
                 } else {
                     message = error.localizedDescription
                 }

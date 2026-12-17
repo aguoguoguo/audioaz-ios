@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import UniformTypeIdentifiers
 
 @MainActor
 final class ImportedBooksStore: ObservableObject {
@@ -22,6 +23,7 @@ final class ImportedBooksStore: ObservableObject {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             // A first import may have been interrupted before the index was created.
         } catch {
+            ImportLog.shared.record("Reading import index failed: \(ImportLog.describe(error))")
             indexError = ImportError.unreadableIndex
             return
         }
@@ -43,29 +45,39 @@ final class ImportedBooksStore: ObservableObject {
 
     @discardableResult
     func importFile(at source: URL, onCopyProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ImportedBook {
-        if let indexError { throw indexError }
         let id = UUID()
+        let trace = ImportTrace(id: id)
+        trace.record("Import started; extensionIsM4B=\(source.pathExtension.lowercased() == "m4b")")
+        if let indexError { throw trace.failure("Reading import index", indexError) }
         let partial = rootDirectory.appendingPathComponent(Self.partialPrefix + id.uuidString, isDirectory: true)
-        let book = try await Self.copyAndReadMetadata(source: source, to: partial, id: id, onCopyProgress: onCopyProgress)
+        let book = try await Self.copyAndReadMetadata(source: source, to: partial, trace: trace, onCopyProgress: onCopyProgress)
         let updated = [book] + books
         do {
-            try writeIndex(updated)
+            trace.record("Writing index; entries=\(updated.count)")
+            try trace.perform("Writing import index") { try writeIndex(updated) }
+            trace.record("Index written")
         } catch {
             try? FileManager.default.removeItem(at: partial)
             throw error
         }
         do {
-            try FileManager.default.moveItem(at: partial, to: directory(for: book))
+            trace.record("Moving staged audiobook")
+            try trace.perform("Moving audiobook into Library") {
+                try FileManager.default.moveItem(at: partial, to: directory(for: book))
+            }
         } catch {
             do {
                 try writeIndex(books)
+                trace.record("Index rollback completed")
                 try? FileManager.default.removeItem(at: partial)
             } catch {
+                trace.record("Index rollback failed: \(ImportLog.describe(error))")
                 indexError = error
             }
             throw error
         }
         books = updated
+        trace.record("Import complete")
         return book
     }
 
@@ -121,36 +133,66 @@ final class ImportedBooksStore: ObservableObject {
     }
 
     private nonisolated static func copyAndReadMetadata(
-        source: URL, to directory: URL, id: UUID, onCopyProgress: @escaping @Sendable (Double) -> Void
+        source: URL, to directory: URL, trace: ImportTrace, onCopyProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> ImportedBook {
-        guard source.pathExtension.lowercased() == "m4b" else { throw ImportError.unsupportedType }
+        guard source.pathExtension.lowercased() == "m4b" else {
+            throw trace.failure("Checking file type", ImportError.unsupportedType)
+        }
 
         let fileManager = FileManager.default
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try trace.perform("Preparing import storage") {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        trace.record("Staging directory ready")
         let audioURL = directory.appendingPathComponent("audio.m4b")
         do {
-            try await copyFile(from: source, to: audioURL, onCopyProgress: onCopyProgress)
+            try await copyFile(from: source, to: audioURL, trace: trace, onCopyProgress: onCopyProgress)
             let asset = AVURLAsset(url: audioURL)
-            guard (try? await asset.load(.isPlayable)) == true,
-                  let audioTracks = try? await asset.loadTracks(withMediaType: .audio),
-                  !audioTracks.isEmpty,
-                  let duration = try? await asset.load(.duration).seconds,
-                  duration.isFinite, duration > 0 else {
-                throw ImportError.unplayableAudio
+            trace.record("Checking copied audio")
+            let duration: Double
+            do {
+                let isPlayable = try await asset.load(.isPlayable)
+                trace.record("Asset isPlayable=\(isPlayable)")
+                guard isPlayable else { throw ImportError.unplayableAudio }
+                let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+                trace.record("Asset audioTracks=\(audioTracks.count)")
+                guard !audioTracks.isEmpty else { throw ImportError.unplayableAudio }
+                duration = try await asset.load(.duration).seconds
+                trace.record("Asset durationSeconds=\(duration)")
+                guard duration.isFinite, duration > 0 else { throw ImportError.unplayableAudio }
+            } catch {
+                throw trace.failure("Checking copied audio", error)
             }
 
-            let metadata = (try? await asset.load(.commonMetadata)) ?? []
-            let title = await text(for: .commonIdentifierTitle, in: metadata)
-            var author = await text(for: .commonIdentifierArtist, in: metadata)
+            trace.record("Reading metadata")
+            let metadata: [AVMetadataItem]
+            do {
+                metadata = try await asset.load(.commonMetadata)
+            } catch {
+                trace.record("Optional metadata unavailable: \(ImportLog.describe(error))")
+                metadata = []
+            }
+            let title = await text(for: .commonIdentifierTitle, in: metadata, trace: trace)
+            var author = await text(for: .commonIdentifierArtist, in: metadata, trace: trace)
             if author == nil {
-                author = await text(for: .commonIdentifierAuthor, in: metadata)
+                author = await text(for: .commonIdentifierAuthor, in: metadata, trace: trace)
             }
-            if let item = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first,
-               let artwork = try? await item.load(.dataValue) {
-                try artwork.write(to: directory.appendingPathComponent("cover"))
+            if let item = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: .commonIdentifierArtwork).first {
+                let artwork: Data?
+                do {
+                    artwork = try await item.load(.dataValue)
+                } catch {
+                    trace.record("Optional artwork unavailable: \(ImportLog.describe(error))")
+                    artwork = nil
+                }
+                if let artwork {
+                    try trace.perform("Saving artwork") { try artwork.write(to: directory.appendingPathComponent("cover")) }
+                    trace.record("Artwork saved; bytes=\(artwork.count)")
+                }
             }
+            trace.record("Metadata read; items=\(metadata.count) title=\(title != nil) author=\(author != nil)")
             return ImportedBook(
-                id: id,
+                id: trace.id,
                 title: title ?? source.deletingPathExtension().lastPathComponent,
                 author: author,
                 duration: duration
@@ -162,40 +204,70 @@ final class ImportedBooksStore: ObservableObject {
     }
 
     private nonisolated static func copyFile(
-        from source: URL, to destination: URL, onCopyProgress: @escaping @Sendable (Double) -> Void
+        from source: URL, to destination: URL, trace: ImportTrace, onCopyProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             copyQueue.async {
                 continuation.resume(with: Result {
-                    try coordinatedCopy(from: source, to: destination, onCopyProgress: onCopyProgress)
+                    try coordinatedCopy(from: source, to: destination, trace: trace, onCopyProgress: onCopyProgress)
                 })
             }
         }
     }
 
     private nonisolated static func coordinatedCopy(
-        from source: URL, to destination: URL, onCopyProgress: @Sendable (Double) -> Void
+        from source: URL, to destination: URL, trace: ImportTrace, onCopyProgress: @Sendable (Double) -> Void
     ) throws {
         let scoped = source.startAccessingSecurityScopedResource()
-        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        trace.record("Security scope started=\(scoped)")
+        defer {
+            if scoped {
+                source.stopAccessingSecurityScopedResource()
+                trace.record("Security scope ended")
+            }
+        }
 
+        logResourceValues(source, label: "Selected file", trace: trace)
         var coordinationError: NSError?
         var copyError: Error?
+        var didCopy = false
+        trace.record("File coordination started")
         NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { readableURL in
+            trace.record("File coordinator granted access")
+            logResourceValues(readableURL, label: "Coordinated file", trace: trace)
             do {
-                try streamCopy(from: readableURL, to: destination, onCopyProgress: onCopyProgress)
+                try streamCopy(from: readableURL, to: destination, trace: trace, onCopyProgress: onCopyProgress)
+                didCopy = true
             } catch {
                 copyError = error
             }
         }
-        if let coordinationError { throw coordinationError }
-        if let copyError { throw copyError }
+        if let coordinationError { throw trace.failure("Coordinating file access", coordinationError) }
+        trace.record("File coordination returned")
+        if let copyError { throw trace.failure("Copying audiobook", copyError) }
+        guard didCopy else { throw trace.failure("Coordinating file access", CocoaError(.fileReadUnknown)) }
         onCopyProgress(1)
     }
 
+    private nonisolated static func logResourceValues(_ url: URL, label: String, trace: ImportTrace) {
+        do {
+            let values = try url.resourceValues(forKeys: [
+                .fileSizeKey, .contentTypeKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey
+            ])
+            let size = values.fileSize.map(String.init) ?? "unknown"
+            let type = values.contentType?.identifier ?? "unknown"
+            let cloud = values.isUbiquitousItem.map { String($0) } ?? "unknown"
+            let download = values.ubiquitousItemDownloadingStatus?.rawValue ?? "unknown"
+            trace.record("\(label): bytes=\(size) type=\(type) iCloud=\(cloud) downloadStatus=\(download)")
+        } catch {
+            trace.record("\(label) resource values unavailable: \(ImportLog.describe(error))")
+        }
+    }
+
     private nonisolated static func streamCopy(
-        from source: URL, to destination: URL, onCopyProgress: @Sendable (Double) -> Void
+        from source: URL, to destination: URL, trace: ImportTrace, onCopyProgress: @Sendable (Double) -> Void
     ) throws {
+        trace.record("Copy started")
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
@@ -207,6 +279,7 @@ final class ImportedBooksStore: ObservableObject {
         let fileSize = try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize
         var copied = 0
         var lastPercent = 0
+        var lastMilestone = 0
         if let fileSize, fileSize > 0 { onCopyProgress(0) }
         while true {
             let bytesCopied = try autoreleasepool {
@@ -222,15 +295,29 @@ final class ImportedBooksStore: ObservableObject {
                     lastPercent = percent
                     onCopyProgress(Double(percent) / 100)
                 }
+                if percent / 10 > lastMilestone {
+                    lastMilestone = percent / 10
+                    trace.record("Copy progress: \(percent)% bytes=\(copied)/\(fileSize)")
+                }
+            } else if copied / (64 * 1024 * 1024) > lastMilestone {
+                lastMilestone = copied / (64 * 1024 * 1024)
+                trace.record("Copy progress: bytes=\(copied)")
             }
         }
+        trace.record("Copy completed: bytes=\(copied)")
     }
 
-    private nonisolated static func text(for identifier: AVMetadataIdentifier, in metadata: [AVMetadataItem]) async -> String? {
+    private nonisolated static func text(
+        for identifier: AVMetadataIdentifier, in metadata: [AVMetadataItem], trace: ImportTrace
+    ) async -> String? {
         for item in AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: identifier) {
-            if let value = try? await item.load(.stringValue)?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !value.isEmpty {
-                return value
+            do {
+                if let value = try await item.load(.stringValue)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !value.isEmpty {
+                    return value
+                }
+            } catch {
+                trace.record("Optional metadata field unavailable: \(ImportLog.describe(error))")
             }
         }
         return nil
