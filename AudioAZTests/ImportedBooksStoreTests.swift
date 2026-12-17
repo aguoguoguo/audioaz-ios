@@ -132,13 +132,16 @@ final class ImportedBooksStoreTests: XCTestCase {
             book: book, trackIndex: 0, track: track,
             currentTime: imported.duration, duration: imported.duration, markCompleted: true
         )
-        player.play(book: book)
+        player.playFromBookDetail(book)
         XCTAssertEqual(player.currentTime, 0)
 
         player.pause()
         player.seek(to: player.duration)
         XCTAssertEqual(player.currentTime, imported.duration)
-        player.togglePlayPause()
+        player.resume()
+        XCTAssertEqual(player.currentTime, imported.duration)
+        player.pause()
+        player.playFromBookDetail(book)
         XCTAssertEqual(player.currentTime, 0)
     }
 

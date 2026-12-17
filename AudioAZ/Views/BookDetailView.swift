@@ -112,11 +112,7 @@ struct BookDetailView: View {
 
         return VStack(spacing: 10) {
             Button {
-                if player.currentBook?.slug == book.slug {
-                    player.togglePlayPause()
-                } else {
-                    player.play(book: book)
-                }
+                player.playFromBookDetail(book)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: isCurrentlyPlayingThis ? "pause.fill" : "play.fill")

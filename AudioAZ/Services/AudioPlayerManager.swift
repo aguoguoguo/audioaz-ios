@@ -114,9 +114,7 @@ final class AudioPlayerManager: ObservableObject {
             resolvedStartTime = startTime ?? 0
         } else if let saved = libraryStore.progress(for: book.slug) {
             resolvedIndex = min(max(saved.trackIndex, 0), tracks.count - 1)
-            let restart = ImportedBook.isImported(slug: book.slug)
-                && saved.duration > 0 && saved.currentTime >= saved.duration
-            resolvedStartTime = startTime ?? (restart ? 0 : saved.currentTime)
+            resolvedStartTime = startTime ?? saved.currentTime
         } else {
             resolvedIndex = 0
             resolvedStartTime = startTime ?? 0
@@ -125,6 +123,22 @@ final class AudioPlayerManager: ObservableObject {
         currentBook = book
         currentTrackIndex = resolvedIndex
         loadAndPlayCurrentTrack(seekTo: resolvedStartTime)
+    }
+
+    func playFromBookDetail(_ book: AudiobookDetail) {
+        let isImported = ImportedBook.isImported(slug: book.slug)
+        if currentBook?.slug == book.slug {
+            if isImported, !isPlaying, didReachEnd || (duration > 0 && currentTime >= duration) {
+                loadAndPlayCurrentTrack(seekTo: 0)
+            } else {
+                togglePlayPause()
+            }
+        } else if isImported, let saved = libraryStore.progress(for: book.slug),
+                  saved.duration > 0, saved.currentTime >= saved.duration {
+            play(book: book, startTime: 0)
+        } else {
+            play(book: book)
+        }
     }
 
     func togglePlayPause() {
@@ -144,11 +158,7 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func resume() {
-        guard let book = currentBook else { return }
-        if ImportedBook.isImported(slug: book.slug), didReachEnd || (duration > 0 && currentTime >= duration) {
-            loadAndPlayCurrentTrack(seekTo: 0)
-            return
-        }
+        guard currentBook != nil else { return }
         activateAudioSession()
         player.playImmediately(atRate: Float(playbackRate))
         isPlaying = true
