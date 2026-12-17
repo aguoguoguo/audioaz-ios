@@ -51,6 +51,7 @@ final class AudioPlayerManager: ObservableObject {
     private let player = AVPlayer()
     private let libraryStore: LibraryStore
     private let downloadManager: DownloadManager
+    private let importedBooksStore: ImportedBooksStore
     private let settingsStore: SettingsStore
 
     private var timeObserver: Any?
@@ -66,10 +67,12 @@ final class AudioPlayerManager: ObservableObject {
     init(
         libraryStore: LibraryStore,
         downloadManager: DownloadManager,
+        importedBooksStore: ImportedBooksStore,
         settingsStore: SettingsStore
     ) {
         self.libraryStore = libraryStore
         self.downloadManager = downloadManager
+        self.importedBooksStore = importedBooksStore
         self.settingsStore = settingsStore
         self.playbackRate = settingsStore.defaultPlaybackRate
 
@@ -138,9 +141,27 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func resume() {
+        guard currentBook != nil else { return }
         activateAudioSession()
         player.playImmediately(atRate: Float(playbackRate))
         isPlaying = true
+        updateNowPlayingInfo()
+    }
+
+    func stopIfPlaying(slug: String) {
+        guard currentBook?.slug == slug else { return }
+        player.pause()
+        statusObservation?.invalidate()
+        statusObservation = nil
+        player.replaceCurrentItem(with: nil)
+        currentBook = nil
+        currentTrackIndex = 0
+        currentTime = 0
+        duration = 0
+        isPlaying = false
+        isBuffering = false
+        errorMessage = nil
+        setSleepTimer(.off)
         updateNowPlayingInfo()
     }
 
@@ -326,10 +347,10 @@ final class AudioPlayerManager: ObservableObject {
         guard let book = currentBook, let track = currentTrack else { return }
 
         let url: URL?
-        if let local = downloadManager.localAudioURL(slug: book.slug, trackId: track.id) {
-            url = local
+        if ImportedBook.isImported(slug: book.slug) {
+            url = importedBooksStore.localAudioURL(slug: book.slug, trackId: track.id)
         } else {
-            url = track.streamURL
+            url = downloadManager.localAudioURL(slug: book.slug, trackId: track.id) ?? track.streamURL
         }
 
         guard let playableURL = url else {
@@ -346,7 +367,7 @@ final class AudioPlayerManager: ObservableObject {
         statusObservation?.invalidate()
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
                     self.isBuffering = false
@@ -372,7 +393,7 @@ final class AudioPlayerManager: ObservableObject {
             let target = CMTime(seconds: startTime, preferredTimescale: 600)
             player.seek(to: target) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.player.currentItem === item else { return }
                     self.player.playImmediately(atRate: Float(self.playbackRate))
                     self.isPlaying = true
                     self.updateNowPlayingInfo()
@@ -600,8 +621,15 @@ final class AudioPlayerManager: ObservableObject {
         guard let urlStr = book.imageURL, let url = URL(string: urlStr) else { return }
         if cachedArtwork?.url == urlStr { return }
         Task {
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let image = UIImage(data: data) else { return }
+            let image: UIImage?
+            if url.isFileURL {
+                image = UIImage(contentsOfFile: url.path)
+            } else if let (data, _) = try? await URLSession.shared.data(from: url) {
+                image = UIImage(data: data)
+            } else {
+                image = nil
+            }
+            guard let image else { return }
             let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             self.cachedArtwork = (urlStr, artwork)
             self.updateNowPlayingInfo()

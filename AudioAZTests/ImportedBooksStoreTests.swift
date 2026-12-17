@@ -1,0 +1,83 @@
+import AVFoundation
+import XCTest
+@testable import AudioAZ
+
+final class ImportedBooksStoreTests: XCTestCase {
+    @MainActor
+    func testImportCopiesAudioAndPersistsUntilDeleted() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = try makeAudiobook(in: root)
+        let sourceData = try Data(contentsOf: source)
+        let importsDirectory = root.appendingPathComponent("Imports")
+        let store = ImportedBooksStore(rootDirectory: importsDirectory)
+        let book = try await store.importFile(at: source)
+        let local = try XCTUnwrap(store.localAudioURL(slug: book.slug, trackId: ImportedBook.trackID))
+        XCTAssertEqual(book.title, "Untitled Audio")
+        XCTAssertEqual(book.duration, 1, accuracy: 0.1)
+        XCTAssertNotEqual(local, source)
+        XCTAssertEqual(try Data(contentsOf: local), sourceData)
+        XCTAssertEqual(try Data(contentsOf: source), sourceData)
+
+        try FileManager.default.removeItem(at: source)
+        let reloaded = ImportedBooksStore(rootDirectory: importsDirectory)
+        XCTAssertEqual(reloaded.books, [book])
+        let detail = try XCTUnwrap(reloaded.detail(for: book.slug))
+        XCTAssertEqual(detail.title, book.title)
+        XCTAssertEqual(detail.tracks.count, 1)
+        XCTAssertEqual(reloaded.localAudioURL(slug: book.slug, trackId: try XCTUnwrap(detail.tracks.first?.id)), local)
+
+        let downloads = DownloadManager(rootDir: root.appendingPathComponent("Downloads"))
+        downloads.deleteAllDownloads()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: local.path))
+
+        try reloaded.delete(book)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: local.path))
+        XCTAssertNil(reloaded.detail(for: book.slug))
+        XCTAssertTrue(ImportedBooksStore(rootDirectory: importsDirectory).books.isEmpty)
+    }
+
+    @MainActor
+    func testInvalidM4BDoesNotCreateLibraryEntry() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("Invalid.m4b")
+        try Data("Not audio".utf8).write(to: source)
+        let importsDirectory = root.appendingPathComponent("Imports")
+        let store = ImportedBooksStore(rootDirectory: importsDirectory)
+        do {
+            try await store.importFile(at: source)
+            XCTFail("Expected invalid audio to be rejected")
+        } catch {
+            XCTAssertTrue(store.books.isEmpty)
+            XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: importsDirectory.path).isEmpty)
+        }
+    }
+
+    private func makeAudiobook(in directory: URL) throws -> URL {
+        let m4a = directory.appendingPathComponent("Untitled Audio.m4a")
+        let m4b = directory.appendingPathComponent("Untitled Audio.M4B")
+        let sampleRate = 44_100.0
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleRate)))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+        for index in 0..<Int(buffer.frameLength) {
+            samples[index] = 0
+        }
+        do {
+            let file = try AVAudioFile(forWriting: m4a, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: sampleRate,
+                AVNumberOfChannelsKey: 1
+            ])
+            try file.write(from: buffer)
+        }
+        try FileManager.default.moveItem(at: m4a, to: m4b)
+        return m4b
+    }
+}

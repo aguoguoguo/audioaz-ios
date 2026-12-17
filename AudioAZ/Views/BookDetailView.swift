@@ -5,6 +5,7 @@ struct BookDetailView: View {
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var imports: ImportedBooksStore
     @EnvironmentObject private var player: AudioPlayerManager
 
     let slug: String
@@ -24,7 +25,9 @@ struct BookDetailView: View {
                     primaryActionsSection(book)
                     metadataBadges(book)
                     descriptionSection(book)
-                    chaptersSection(book)
+                    if !ImportedBook.isImported(slug: book.slug) {
+                        chaptersSection(book)
+                    }
                     bookmarksSection(book)
                     if !settings.kidsMode {
                         collectionsSection(book)
@@ -141,38 +144,40 @@ struct BookDetailView: View {
                 }
                 .foregroundStyle(AppTheme.primaryText)
 
-                Button {
-                    if isDownloadingBook {
-                        downloads.cancelBookDownload(slug: book.slug)
-                    } else if isFullyDownloaded {
-                        downloads.deleteBook(slug: book.slug)
-                    } else {
-                        downloads.downloadBook(book)
-                    }
-                } label: {
-                    if isDownloadingBook {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("Downloading")
+                if !ImportedBook.isImported(slug: book.slug) {
+                    Button {
+                        if isDownloadingBook {
+                            downloads.cancelBookDownload(slug: book.slug)
+                        } else if isFullyDownloaded {
+                            downloads.deleteBook(slug: book.slug)
+                        } else {
+                            downloads.downloadBook(book)
                         }
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
-                    } else {
-                        Label(
-                            isFullyDownloaded ? "Downloaded" : "Download",
-                            systemImage: isFullyDownloaded ? "checkmark.circle.fill" : "arrow.down.circle"
-                        )
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+                    } label: {
+                        if isDownloadingBook {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("Downloading")
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+                        } else {
+                            Label(
+                                isFullyDownloaded ? "Downloaded" : "Download",
+                                systemImage: isFullyDownloaded ? "checkmark.circle.fill" : "arrow.down.circle"
+                            )
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.hairline, lineWidth: 1))
+                        }
                     }
+                    .foregroundStyle(isFullyDownloaded ? AppTheme.accent : AppTheme.primaryText)
                 }
-                .foregroundStyle(isFullyDownloaded ? AppTheme.accent : AppTheme.primaryText)
 
                 if book.ebook != nil {
                     Button {
@@ -447,6 +452,13 @@ struct BookDetailView: View {
     }
 
     private func loadBook() async {
+        if ImportedBook.isImported(slug: slug) {
+            book = imports.detail(for: slug)
+            errorMessage = book == nil ? "This imported audiobook is no longer available." : nil
+            isLoading = false
+            return
+        }
+
         // Offline-first fallback if already downloaded
         if let downloaded = downloads.downloadedBooks[slug] {
             book = downloaded.book

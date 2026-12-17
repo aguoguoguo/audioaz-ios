@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct CoverImageView: View {
     let url: URL?
@@ -6,33 +7,24 @@ struct CoverImageView: View {
     var cornerRadius: CGFloat = 12
 
     var body: some View {
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case let .success(image):
-                image
-                    .resizable()
-                    .scaledToFill()
-            case .failure, .empty:
-                ZStack {
-                    LinearGradient(
-                        colors: [AppTheme.surfaceElevated, AppTheme.accent.opacity(0.22)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    VStack(spacing: 6) {
-                        Image(systemName: "book.closed.fill")
-                            .font(.title2)
-                            .foregroundStyle(AppTheme.accent.opacity(0.75))
-                        Text(title)
-                            .font(.system(.caption2, design: .serif))
-                            .foregroundStyle(AppTheme.secondaryText)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .padding(.horizontal, 6)
+        Group {
+            if let url, url.isFileURL {
+                if let image = UIImage(contentsOfFile: url.path) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    placeholder
+                }
+            } else {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case let .success(image):
+                        image.resizable().scaledToFill()
+                    case .failure, .empty:
+                        placeholder
+                    @unknown default:
+                        AppTheme.surfaceElevated
                     }
                 }
-            @unknown default:
-                AppTheme.surfaceElevated
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -41,6 +33,27 @@ struct CoverImageView: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .stroke(AppTheme.hairline, lineWidth: 1)
         )
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            LinearGradient(
+                colors: [AppTheme.surfaceElevated, AppTheme.accent.opacity(0.22)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            VStack(spacing: 6) {
+                Image(systemName: "book.closed.fill")
+                    .font(.title2)
+                    .foregroundStyle(AppTheme.accent.opacity(0.75))
+                Text(title)
+                    .font(.system(.caption2, design: .serif))
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .padding(.horizontal, 6)
+            }
+        }
     }
 }
 
