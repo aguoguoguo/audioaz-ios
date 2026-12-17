@@ -44,13 +44,27 @@ final class ImportedBooksStore: ObservableObject {
     }
 
     @discardableResult
-    func importFile(at source: URL, onCopyProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ImportedBook {
+    func importFile(
+        at source: URL, isPickerCopy: Bool = false, onCopyProgress: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async throws -> ImportedBook {
         let id = UUID()
         let trace = ImportTrace(id: id)
-        trace.record("Import started; extensionIsM4B=\(source.pathExtension.lowercased() == "m4b")")
+        trace.record("Import started; extensionIsM4B=\(source.pathExtension.lowercased() == "m4b") pickerCopy=\(isPickerCopy)")
+        defer {
+            if isPickerCopy, FileManager.default.fileExists(atPath: source.path) {
+                do {
+                    try FileManager.default.removeItem(at: source)
+                    trace.record("Temporary picker copy removed")
+                } catch {
+                    trace.record("Temporary picker copy cleanup failed: \(ImportLog.describe(error))")
+                }
+            }
+        }
         if let indexError { throw trace.failure("Reading import index", indexError) }
         let partial = rootDirectory.appendingPathComponent(Self.partialPrefix + id.uuidString, isDirectory: true)
-        let book = try await Self.copyAndReadMetadata(source: source, to: partial, trace: trace, onCopyProgress: onCopyProgress)
+        let book = try await Self.copyAndReadMetadata(
+            source: source, to: partial, isPickerCopy: isPickerCopy, trace: trace, onCopyProgress: onCopyProgress
+        )
         let updated = [book] + books
         do {
             trace.record("Writing index; entries=\(updated.count)")
@@ -133,7 +147,8 @@ final class ImportedBooksStore: ObservableObject {
     }
 
     private nonisolated static func copyAndReadMetadata(
-        source: URL, to directory: URL, trace: ImportTrace, onCopyProgress: @escaping @Sendable (Double) -> Void
+        source: URL, to directory: URL, isPickerCopy: Bool, trace: ImportTrace,
+        onCopyProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> ImportedBook {
         guard source.pathExtension.lowercased() == "m4b" else {
             throw trace.failure("Checking file type", ImportError.unsupportedType)
@@ -146,7 +161,9 @@ final class ImportedBooksStore: ObservableObject {
         trace.record("Staging directory ready")
         let audioURL = directory.appendingPathComponent("audio.m4b")
         do {
-            try await copyFile(from: source, to: audioURL, trace: trace, onCopyProgress: onCopyProgress)
+            try await stageFile(
+                from: source, to: audioURL, isPickerCopy: isPickerCopy, trace: trace, onCopyProgress: onCopyProgress
+            )
             let asset = AVURLAsset(url: audioURL)
             trace.record("Checking copied audio")
             let duration: Double
@@ -203,13 +220,28 @@ final class ImportedBooksStore: ObservableObject {
         }
     }
 
-    private nonisolated static func copyFile(
-        from source: URL, to destination: URL, trace: ImportTrace, onCopyProgress: @escaping @Sendable (Double) -> Void
+    private nonisolated static func stageFile(
+        from source: URL, to destination: URL, isPickerCopy: Bool, trace: ImportTrace,
+        onCopyProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             copyQueue.async {
                 continuation.resume(with: Result {
-                    try coordinatedCopy(from: source, to: destination, trace: trace, onCopyProgress: onCopyProgress)
+                    if isPickerCopy {
+                        logResourceValues(source, label: "Temporary picker copy", trace: trace)
+                        do {
+                            try FileManager.default.moveItem(at: source, to: destination)
+                            trace.record("Temporary picker copy moved to staging")
+                        } catch {
+                            trace.record("Temporary picker copy move failed; trying a streamed copy: \(ImportLog.describe(error))")
+                            try trace.perform("Copying audiobook") {
+                                try streamCopy(from: source, to: destination, trace: trace, onCopyProgress: onCopyProgress)
+                            }
+                        }
+                        onCopyProgress(1)
+                    } else {
+                        try coordinatedCopy(from: source, to: destination, trace: trace, onCopyProgress: onCopyProgress)
+                    }
                 })
             }
         }
