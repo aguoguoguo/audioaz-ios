@@ -78,6 +78,39 @@ final class ImportedBooksStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: interrupted.path))
     }
 
+    @MainActor
+    func testImportedBookRestartsFromBeginningAtEnd() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let imports = ImportedBooksStore(rootDirectory: root.appendingPathComponent("Imports"))
+        let imported = try await imports.importFile(at: makeAudiobook(in: root))
+        let book = try XCTUnwrap(imports.detail(for: imported.slug))
+        let track = try XCTUnwrap(book.tracks.first)
+        let library = LibraryStore(storageURL: root.appendingPathComponent("library.json"))
+        let player = AudioPlayerManager(
+            libraryStore: library,
+            downloadManager: DownloadManager(rootDir: root.appendingPathComponent("Downloads")),
+            importedBooksStore: imports,
+            settingsStore: SettingsStore()
+        )
+        defer { player.stopIfPlaying(slug: book.slug) }
+
+        library.updateProgress(
+            book: book, trackIndex: 0, track: track,
+            currentTime: imported.duration, duration: imported.duration, markCompleted: true
+        )
+        player.play(book: book)
+        XCTAssertEqual(player.currentTime, 0)
+
+        player.pause()
+        player.seek(to: player.duration)
+        XCTAssertEqual(player.currentTime, imported.duration)
+        player.togglePlayPause()
+        XCTAssertEqual(player.currentTime, 0)
+    }
+
     private func makeAudiobook(in directory: URL) throws -> URL {
         let m4a = directory.appendingPathComponent("Untitled Audio.m4a")
         let m4b = directory.appendingPathComponent("Untitled Audio.M4B")

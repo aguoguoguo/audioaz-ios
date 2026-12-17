@@ -62,6 +62,7 @@ final class AudioPlayerManager: ObservableObject {
     private var sleepTimer: Timer?
     private var sleepEndDate: Date?
     private var lastPersistTime: Date = .distantPast
+    private var didReachEnd = false
     private var cachedArtwork: (url: String, image: MPMediaItemArtwork)?
 
     init(
@@ -113,7 +114,9 @@ final class AudioPlayerManager: ObservableObject {
             resolvedStartTime = startTime ?? 0
         } else if let saved = libraryStore.progress(for: book.slug) {
             resolvedIndex = min(max(saved.trackIndex, 0), tracks.count - 1)
-            resolvedStartTime = startTime ?? saved.currentTime
+            let restart = ImportedBook.isImported(slug: book.slug)
+                && saved.duration > 0 && saved.currentTime >= saved.duration
+            resolvedStartTime = startTime ?? (restart ? 0 : saved.currentTime)
         } else {
             resolvedIndex = 0
             resolvedStartTime = startTime ?? 0
@@ -141,7 +144,11 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func resume() {
-        guard currentBook != nil else { return }
+        guard let book = currentBook else { return }
+        if ImportedBook.isImported(slug: book.slug), didReachEnd || (duration > 0 && currentTime >= duration) {
+            loadAndPlayCurrentTrack(seekTo: 0)
+            return
+        }
         activateAudioSession()
         player.playImmediately(atRate: Float(playbackRate))
         isPlaying = true
@@ -158,6 +165,7 @@ final class AudioPlayerManager: ObservableObject {
         currentTrackIndex = 0
         currentTime = 0
         duration = 0
+        didReachEnd = false
         isPlaying = false
         isBuffering = false
         errorMessage = nil
@@ -184,6 +192,9 @@ final class AudioPlayerManager: ObservableObject {
             ))
         }
         currentTime = clamped
+        if clamped < duration {
+            didReachEnd = false
+        }
         let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
@@ -345,6 +356,7 @@ final class AudioPlayerManager: ObservableObject {
 
     private func loadAndPlayCurrentTrack(seekTo startTime: Double) {
         guard let book = currentBook, let track = currentTrack else { return }
+        didReachEnd = false
 
         let url: URL?
         if ImportedBook.isImported(slug: book.slug) {
@@ -430,7 +442,7 @@ final class AudioPlayerManager: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 let secs = time.seconds
-                if secs.isFinite && secs >= 0 {
+                if !self.didReachEnd && secs.isFinite && secs >= 0 {
                     self.currentTime = secs
                 }
                 if let itemDur = self.player.currentItem?.duration.seconds, itemDur.isFinite && itemDur > 0 {
@@ -507,6 +519,12 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func handleTrackEnded() {
+        if let book = currentBook, ImportedBook.isImported(slug: book.slug) {
+            didReachEnd = true
+            if duration > 0 {
+                currentTime = duration
+            }
+        }
         persistCurrentProgress(force: true, markCompleted: true)
         if sleepTimerOption == .endOfChapter {
             setSleepTimer(.off)
