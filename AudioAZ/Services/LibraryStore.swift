@@ -99,6 +99,14 @@ final class LibraryStore: ObservableObject {
         persist()
     }
 
+    func removeBookData(slug: String) {
+        progressBySlug.removeValue(forKey: slug)
+        savedBooks.removeAll { $0.slug == slug }
+        bookmarksBySlug.removeValue(forKey: slug)
+        jumpHistoryBySlug.removeValue(forKey: slug)
+        persist()
+    }
+
     func clearHistory() {
         progressBySlug.removeAll()
         persist()

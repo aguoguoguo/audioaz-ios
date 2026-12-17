@@ -51,6 +51,7 @@ final class AudioPlayerManager: ObservableObject {
     private let player = AVPlayer()
     private let libraryStore: LibraryStore
     private let downloadManager: DownloadManager
+    private let importedBooksStore: ImportedBooksStore
     private let settingsStore: SettingsStore
 
     private var timeObserver: Any?
@@ -61,15 +62,23 @@ final class AudioPlayerManager: ObservableObject {
     private var sleepTimer: Timer?
     private var sleepEndDate: Date?
     private var lastPersistTime: Date = .distantPast
+    private var didReachEnd = false
     private var cachedArtwork: (url: String, image: MPMediaItemArtwork)?
+
+    private var isFinishedImport: Bool {
+        guard let book = currentBook, ImportedBook.isImported(slug: book.slug) else { return false }
+        return didReachEnd || (duration > 0 && currentTime >= duration)
+    }
 
     init(
         libraryStore: LibraryStore,
         downloadManager: DownloadManager,
+        importedBooksStore: ImportedBooksStore,
         settingsStore: SettingsStore
     ) {
         self.libraryStore = libraryStore
         self.downloadManager = downloadManager
+        self.importedBooksStore = importedBooksStore
         self.settingsStore = settingsStore
         self.playbackRate = settingsStore.defaultPlaybackRate
 
@@ -110,7 +119,9 @@ final class AudioPlayerManager: ObservableObject {
             resolvedStartTime = startTime ?? 0
         } else if let saved = libraryStore.progress(for: book.slug) {
             resolvedIndex = min(max(saved.trackIndex, 0), tracks.count - 1)
-            resolvedStartTime = startTime ?? saved.currentTime
+            let restart = ImportedBook.isImported(slug: book.slug)
+                && saved.duration > 0 && saved.currentTime >= saved.duration
+            resolvedStartTime = startTime ?? (restart ? 0 : saved.currentTime)
         } else {
             resolvedIndex = 0
             resolvedStartTime = startTime ?? 0
@@ -138,9 +149,37 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func resume() {
+        guard currentBook != nil else { return }
+        if isFinishedImport {
+            loadAndPlayCurrentTrack(seekTo: 0)
+            return
+        }
         activateAudioSession()
         player.playImmediately(atRate: Float(playbackRate))
         isPlaying = true
+        updateNowPlayingInfo()
+    }
+
+    func resumeAfterInterruption() {
+        guard !isFinishedImport else { return }
+        resume()
+    }
+
+    func stopIfPlaying(slug: String) {
+        guard currentBook?.slug == slug else { return }
+        player.pause()
+        statusObservation?.invalidate()
+        statusObservation = nil
+        player.replaceCurrentItem(with: nil)
+        currentBook = nil
+        currentTrackIndex = 0
+        currentTime = 0
+        duration = 0
+        didReachEnd = false
+        isPlaying = false
+        isBuffering = false
+        errorMessage = nil
+        setSleepTimer(.off)
         updateNowPlayingInfo()
     }
 
@@ -163,6 +202,9 @@ final class AudioPlayerManager: ObservableObject {
             ))
         }
         currentTime = clamped
+        if clamped < duration {
+            didReachEnd = false
+        }
         let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
@@ -324,12 +366,13 @@ final class AudioPlayerManager: ObservableObject {
 
     private func loadAndPlayCurrentTrack(seekTo startTime: Double) {
         guard let book = currentBook, let track = currentTrack else { return }
+        didReachEnd = false
 
         let url: URL?
-        if let local = downloadManager.localAudioURL(slug: book.slug, trackId: track.id) {
-            url = local
+        if ImportedBook.isImported(slug: book.slug) {
+            url = importedBooksStore.localAudioURL(slug: book.slug, trackId: track.id)
         } else {
-            url = track.streamURL
+            url = downloadManager.localAudioURL(slug: book.slug, trackId: track.id) ?? track.streamURL
         }
 
         guard let playableURL = url else {
@@ -346,7 +389,7 @@ final class AudioPlayerManager: ObservableObject {
         statusObservation?.invalidate()
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.player.currentItem === item else { return }
                 switch item.status {
                 case .readyToPlay:
                     self.isBuffering = false
@@ -372,7 +415,7 @@ final class AudioPlayerManager: ObservableObject {
             let target = CMTime(seconds: startTime, preferredTimescale: 600)
             player.seek(to: target) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.player.currentItem === item else { return }
                     self.player.playImmediately(atRate: Float(self.playbackRate))
                     self.isPlaying = true
                     self.updateNowPlayingInfo()
@@ -409,7 +452,7 @@ final class AudioPlayerManager: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 let secs = time.seconds
-                if secs.isFinite && secs >= 0 {
+                if !self.didReachEnd && secs.isFinite && secs >= 0 {
                     self.currentTime = secs
                 }
                 if let itemDur = self.player.currentItem?.duration.seconds, itemDur.isFinite && itemDur > 0 {
@@ -461,7 +504,7 @@ final class AudioPlayerManager: ObservableObject {
                     if let optsValue = info[AVAudioSessionInterruptionOptionKey] as? UInt {
                         let opts = AVAudioSession.InterruptionOptions(rawValue: optsValue)
                         if opts.contains(.shouldResume) {
-                            self.resume()
+                            self.resumeAfterInterruption()
                         }
                     }
                 @unknown default:
@@ -486,6 +529,12 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func handleTrackEnded() {
+        if let book = currentBook, ImportedBook.isImported(slug: book.slug) {
+            didReachEnd = true
+            if duration > 0 {
+                currentTime = duration
+            }
+        }
         persistCurrentProgress(force: true, markCompleted: true)
         if sleepTimerOption == .endOfChapter {
             setSleepTimer(.off)
@@ -600,8 +649,15 @@ final class AudioPlayerManager: ObservableObject {
         guard let urlStr = book.imageURL, let url = URL(string: urlStr) else { return }
         if cachedArtwork?.url == urlStr { return }
         Task {
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let image = UIImage(data: data) else { return }
+            let image: UIImage?
+            if url.isFileURL {
+                image = UIImage(contentsOfFile: url.path)
+            } else if let (data, _) = try? await URLSession.shared.data(from: url) {
+                image = UIImage(data: data)
+            } else {
+                image = nil
+            }
+            guard let image else { return }
             let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             self.cachedArtwork = (urlStr, artwork)
             self.updateNowPlayingInfo()

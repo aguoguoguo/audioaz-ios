@@ -1,19 +1,31 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var imports: ImportedBooksStore
     @EnvironmentObject private var player: AudioPlayerManager
 
     let onOpenReader: (AudiobookDetail) -> Void
 
     @State private var segment: LibrarySegment = .history
+    @State private var showsFileImporter = false
+    @State private var isImporting = false
+    @State private var errorMessage: String?
+    @State private var showsError = false
+
+    private static let importTypes: [UTType] = [
+        UTType(filenameExtension: "m4b", conformingTo: .audio) ?? .audio,
+        .audio
+    ]
 
     enum LibrarySegment: String, CaseIterable, Identifiable {
         case history = "History"
         case saved = "Saved"
         case downloads = "Downloads"
         case bookmarks = "Bookmarks"
+        case imports = "Imports"
         var id: String { rawValue }
     }
 
@@ -39,11 +51,105 @@ struct LibraryView: View {
                         downloadsList
                     case .bookmarks:
                         bookmarksList
+                    case .imports:
+                        importsList
                     }
                 }
             }
             .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("Library")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showsFileImporter = true
+                    } label: {
+                        if isImporting {
+                            ProgressView().accessibilityLabel("Importing audiobooks")
+                        } else {
+                            Label("Import", systemImage: "plus")
+                        }
+                    }
+                    .disabled(isImporting)
+                }
+            }
+            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: Self.importTypes, allowsMultipleSelection: true) { result in
+                switch result {
+                case .success(let urls):
+                    guard !urls.isEmpty else { return }
+                    isImporting = true
+                    Task { await importFiles(urls) }
+                case .failure(let error):
+                    showError(error.localizedDescription)
+                }
+            }
+            .alert("Audiobook Imports", isPresented: $showsError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+    }
+
+    private func importFiles(_ urls: [URL]) async {
+        defer { isImporting = false }
+        var failures: [String] = []
+        for url in urls {
+            do {
+                try await imports.importFile(at: url)
+                segment = .imports
+            } catch {
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        if !failures.isEmpty {
+            showError(failures.joined(separator: "\n"))
+        }
+    }
+
+    private func showError(_ message: String) {
+        errorMessage = message
+        showsError = true
+    }
+
+    private var importsList: some View {
+        Group {
+            if imports.books.isEmpty {
+                ContentUnavailableView(
+                    "No Imported Audiobooks",
+                    systemImage: "waveform",
+                    description: Text("Tap Import to add an M4B audiobook from Files.")
+                )
+            } else {
+                List {
+                    ForEach(imports.books) { book in
+                        if let detail = imports.detail(for: book.slug) {
+                            NavigationLink {
+                                BookDetailView(slug: book.slug, placeholderTitle: book.title, onOpenReader: onOpenReader)
+                            } label: {
+                                BookRowView(book: detail.summary)
+                            }
+                            .listRowBackground(AppTheme.surface)
+                            .swipeActions {
+                                Button(role: .destructive) {
+                                    do {
+                                        try imports.delete(book)
+                                        player.stopIfPlaying(slug: book.slug)
+                                        library.removeBookData(slug: book.slug)
+                                    } catch {
+                                        showError(error.localizedDescription)
+                                    }
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .safeAreaInset(edge: .bottom) {
+                    Color.clear.frame(height: player.currentBook != nil ? 76 : 0)
+                }
+            }
         }
     }
 
@@ -116,7 +222,7 @@ struct LibraryView: View {
                 )
             } else {
                 List {
-                    ForEach(library.savedBooks) { book in
+                    ForEach(library.savedBooks, id: \.slug) { book in
                         NavigationLink {
                             BookDetailView(slug: book.slug, placeholderTitle: book.title, onOpenReader: onOpenReader)
                         } label: {
@@ -222,7 +328,9 @@ struct LibraryView: View {
                         Button {
                             Task {
                                 let detail: AudiobookDetail?
-                                if let local = downloads.downloadedBooks[mark.slug]?.book {
+                                if ImportedBook.isImported(slug: mark.slug) {
+                                    detail = imports.detail(for: mark.slug)
+                                } else if let local = downloads.downloadedBooks[mark.slug]?.book {
                                     detail = local
                                 } else {
                                     detail = try? await AudioAZAPI.shared.fetchAudiobookDetail(slug: mark.slug)
