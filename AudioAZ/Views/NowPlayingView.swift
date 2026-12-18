@@ -134,14 +134,14 @@ struct NowPlayingView: View {
                                     ProgressView()
                                         .tint(AppTheme.onAccent)
                                 } else {
-                                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                    Image(systemName: player.isPlaybackRequested ? "pause.fill" : "play.fill")
                                         .font(.title.weight(.bold))
                                         .foregroundStyle(AppTheme.onAccent)
-                                        .offset(x: player.isPlaying ? 0 : 2)
+                                        .offset(x: player.isPlaybackRequested ? 0 : 2)
                                 }
                             }
                         }
-                        .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                        .accessibilityLabel(player.isPlaybackRequested ? "Pause" : "Play")
 
                         Button {
                             player.skipForward()

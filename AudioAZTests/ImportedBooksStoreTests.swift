@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import XCTest
 @testable import AudioAZ
 
@@ -221,6 +222,46 @@ final class ImportedBooksStoreTests: XCTestCase {
         XCTAssertFalse(player.isPlaying)
         player.resume()
         XCTAssertEqual(player.currentTime, 0)
+    }
+
+    @MainActor
+    func testFailedImportedBookPlaybackStaysStoppedOnRetry() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let imports = ImportedBooksStore(rootDirectory: root.appendingPathComponent("Imports"))
+        let imported = try await imports.importFile(at: makeAudiobook(in: root))
+        let book = try XCTUnwrap(imports.detail(for: imported.slug))
+        let local = try XCTUnwrap(imports.localAudioURL(slug: imported.slug, trackId: ImportedBook.trackID))
+        try Data("Not audio".utf8).write(to: local)
+        let player = AudioPlayerManager(
+            libraryStore: LibraryStore(storageURL: root.appendingPathComponent("library.json")),
+            downloadManager: DownloadManager(rootDir: root.appendingPathComponent("Downloads")),
+            importedBooksStore: imports,
+            settingsStore: SettingsStore()
+        )
+        defer { player.stopIfPlaying(slug: book.slug) }
+
+        for isRetry in [false, true] {
+            let failed = expectation(description: isRetry ? "Retry fails" : "Initial playback fails")
+            let observation = player.$errorMessage.dropFirst().compactMap { $0 }.first().sink { _ in
+                failed.fulfill()
+            }
+            if isRetry {
+                player.togglePlayPause()
+            } else {
+                player.play(book: book)
+            }
+            XCTAssertNil(player.errorMessage)
+            XCTAssertFalse(player.isPlaying)
+            await fulfillment(of: [failed], timeout: 5)
+            observation.cancel()
+            XCTAssertNotNil(player.errorMessage)
+            XCTAssertFalse(player.isPlaying)
+            XCTAssertFalse(player.isPlaybackRequested)
+            XCTAssertFalse(player.isBuffering)
+        }
     }
 
     private func makeAudiobook(in directory: URL) throws -> URL {

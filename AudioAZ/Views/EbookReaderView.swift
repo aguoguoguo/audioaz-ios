@@ -184,7 +184,7 @@ struct EbookReaderView: View {
 
     private var readerAudioBar: some View {
         let isThisBookPlaying = player.currentBook?.slug == book.slug
-        let isPlaying = isThisBookPlaying && player.isPlaying
+        let isPlaybackRequested = isThisBookPlaying && player.isPlaybackRequested
 
         return HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
@@ -225,13 +225,13 @@ struct EbookReaderView: View {
                     player.play(book: book, trackIndex: trackIdx)
                 }
             } label: {
-                Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                Image(systemName: isPlaybackRequested ? "pause.circle.fill" : "play.circle.fill")
                     .font(.title)
                     .foregroundStyle(AppTheme.accent)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(isPlaying ? "Pause" : "Play")
+            .accessibilityLabel(isPlaybackRequested ? "Pause" : "Play")
 
             if isThisBookPlaying {
                 Button {
