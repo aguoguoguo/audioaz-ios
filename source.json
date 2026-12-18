@@ -1,0 +1,37 @@
+{
+  "name": "AudioAZ (Ad-Free)",
+  "identifier": "com.aguoguoguo.audioaz.source",
+  "subtitle": "Ad-free native iOS audiobook app for AudioAZ",
+  "description": "Stream and download thousands of free public-domain audiobooks from AudioAZ with read-along ebooks, sleep timer, kids mode, and zero ads.",
+  "iconURL": "https://raw.githubusercontent.com/aguoguoguo/audioaz-ios/main/docs/icon.png",
+  "website": "https://github.com/aguoguoguo/audioaz-ios",
+  "tintColor": "#C4633E",
+  "apps": [
+    {
+      "name": "AudioAZ",
+      "bundleIdentifier": "com.aguoguoguo.AudioAZ",
+      "developerName": "Austin Guo",
+      "subtitle": "Ad-free audiobooks & read-along ebooks",
+      "localizedDescription": "Ad-free native iOS client for AudioAZ.\n\n- Stream thousands of free audiobooks with zero ads and no account required\n- Unlimited offline downloads (audio + read-along ebook chapters)\n- Synced Read-Along ebook reader with Paper, Sepia, and Dark themes\n- Background playback, Lock Screen & CarPlay-compatible Now Playing controls\n- Playback speed (0.75x-2.0x), Sleep Timer (incl. End of Chapter), and timestamped Bookmarks\n- Kids Mode, CEFR English learner levels (A1-C2), Curated Collections, and multi-language catalog",
+      "iconURL": "https://raw.githubusercontent.com/aguoguoguo/audioaz-ios/main/docs/icon.png",
+      "tintColor": "#C4633E",
+      "category": "books",
+      "versions": [
+        {
+          "version": "1.0.27",
+          "buildVersion": "27",
+          "date": "2026-12-18T00:22:47Z",
+          "localizedDescription": "Ad-free native iOS audiobook player for AudioAZ.",
+          "downloadURL": "https://github.com/aguoguoguo/audioaz-ios/releases/download/v1.0.27/AudioAZ.ipa",
+          "size": 811854,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
