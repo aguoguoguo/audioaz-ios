@@ -1,22 +1,61 @@
 name: Build AudioAZ IPA
 
+# A pull request runs the tests and builds the app side by side. A push to main publishes the app its
+# pull request built, if that pull request tested exactly the same code. If not, for example after a
+# push straight to main, it runs the tests and the build first.
 on:
   workflow_dispatch:
   pull_request:
     branches: [main]
+    paths-ignore: ['**.md']
   push:
     branches: [main]
+    paths-ignore: ['**.md']
+
+# A newer push to a pull request stops the older run. Releases go one at a time and are never stopped.
+# If several wait, only the newest is made, and it has everything.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.ref == 'refs/heads/main' && 'release' || format('manual-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  # The run number only ever rises, whatever kind of run it is.
+  MARKETING_VERSION: 1.0.${{ github.run_number }}
+  BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
-  build-and-test:
+  find-tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # If the lookup itself fails, everything is tested and built again.
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          RUN=$(Tools/find-tested-ipa.sh) || RUN=
+          echo "Already tested and built by run: ${RUN:-none}"
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
+  # The app and all its tests, run on the Mac itself (Mac Catalyst). Starting an iPhone simulator takes
+  # these runners 3 to 5 minutes, so iphone_tests.yml does that after a merge.
+  test:
+    needs: find-tested
+    if: ${{ !cancelled() && needs.find-tested.outputs.run == '' }}
     runs-on: macos-latest
-    timeout-minutes: 25
-    env:
-      MARKETING_VERSION: 1.0.${{ github.run_number }}
-      BUILD_NUMBER: ${{ github.run_number }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -27,45 +66,82 @@ jobs:
       - name: Install XcodeGen & generate project
         run: |
           brew install xcodegen
-          xcodegen generate
+          xcodegen generate --spec project.mac-tests.yml
 
-      - name: Run unit tests on iOS Simulator
+      - name: Run unit tests
         run: |
-          SIM_ID=$(xcrun simctl list devices available iPhone --json | python3 -c "
-          import json, sys
-          data = json.load(sys.stdin)['devices']
-          for runtime, devs in sorted(data.items(), reverse=True):
-              for d in devs:
-                  if d.get('isAvailable') and 'iPhone' in d.get('name', ''):
-                      print(d['udid'])
-                      sys.exit(0)
-          ")
-          echo "Testing on simulator: $SIM_ID"
           xcodebuild test \
             -project AudioAZ.xcodeproj \
             -scheme AudioAZ \
-            -destination "platform=iOS Simulator,id=$SIM_ID" \
-            CODE_SIGNING_ALLOWED=NO
+            -destination "platform=macOS,arch=arm64,variant=Mac Catalyst" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            COMPILER_INDEX_STORE_ENABLE=NO
+
+  build:
+    needs: find-tested
+    if: ${{ !cancelled() && needs.find-tested.outputs.run == '' }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
       - name: Build unsigned iPhone IPA
-        run: |
-          chmod +x Tools/build-ipa.sh
-          Tools/build-ipa.sh
+        run: Tools/build-ipa.sh
+
+      # Named after the exact files it was built from, so a push to main can find it.
+      - id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AudioAZ-iPhone
+          name: AudioAZ-iPhone-${{ steps.tree.outputs.tree }}
           path: build/AudioAZ.ipa
           retention-days: 14
           if-no-files-found: error
 
+  publish:
+    needs: [find-tested, test, build]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      (needs.find-tested.outputs.run != '' || (needs.test.result == 'success' && needs.build.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.find-tested.outputs.run || github.run_id }}
+        run: gh run download "$RUN" --name "AudioAZ-iPhone-$(git rev-parse 'HEAD^{tree}')" --dir downloaded
+
+      # An app built by a pull request has that run's version.
+      - name: Set the version
+        run: |
+          mkdir -p build
+          .venv/bin/python Tools/set-ipa-version.py \
+            --ipa downloaded/AudioAZ.ipa \
+            --output build/AudioAZ.ipa \
+            --version "$MARKETING_VERSION" \
+            --build "$BUILD_NUMBER"
+
       - name: Publish Release & Flarestore/AltStore source.json
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${MARKETING_VERSION}"
-          python3 Tools/generate-source-json.py \
+          .venv/bin/python Tools/generate-source-json.py \
             --repo "${{ github.repository }}" \
             --version "$MARKETING_VERSION" \
             --build "$BUILD_NUMBER" \
