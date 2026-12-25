@@ -1,0 +1,7 @@
+# The app and its tests, also allowed to run on a Mac (Mac Catalyst). GitHub uses it for the quick
+# tests, because starting an iPhone simulator there takes minutes. The iPhone app is built from
+# project.yml, which this doesn't change.
+include: [project.yml]
+settings:
+  base:
+    SUPPORTS_MACCATALYST: YES
