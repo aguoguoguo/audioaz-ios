@@ -30,7 +30,7 @@ jobs:
 
       - name: Run unit tests on iOS Simulator
         run: |
-          SIM_ID=$(xcrun simctl list devices available iPhone --json | .venv/bin/python -c "
+          SIM_ID=$(xcrun simctl list devices available iPhone --json | python3 -c "
           import json, sys
           data = json.load(sys.stdin)['devices']
           for runtime, devs in sorted(data.items(), reverse=True):

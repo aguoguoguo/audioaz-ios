@@ -130,7 +130,7 @@ jobs:
       - name: Set the version
         run: |
           mkdir -p build
-          .venv/bin/python Tools/set-ipa-version.py \
+          python3 Tools/set-ipa-version.py \
             --ipa downloaded/AudioAZ.ipa \
             --output build/AudioAZ.ipa \
             --version "$MARKETING_VERSION" \
@@ -141,7 +141,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${MARKETING_VERSION}"
-          .venv/bin/python Tools/generate-source-json.py \
+          python3 Tools/generate-source-json.py \
             --repo "${{ github.repository }}" \
             --version "$MARKETING_VERSION" \
             --build "$BUILD_NUMBER" \
